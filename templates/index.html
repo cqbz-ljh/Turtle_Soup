@@ -2,480 +2,388 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>海龟汤 - 沉浸式推理</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0b111d">
+    <title>海龟汤 - AI 悬疑推理</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <script src="https://code.iconify.design/3/3.1.0/iconify.min.js"></script>
     <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
-    <style>
-        /* Specific overrides for SPA sections */
-        .chat-layout {
-            display: grid;
-            grid-template-columns: 1fr 280px;
-            gap: 1.5rem;
-            height: calc(100vh - 140px);
-        }
-
-        @media (max-width: 768px) {
-            .chat-layout {
-                grid-template-columns: 1fr;
-                height: auto;
-                gap: 0.75rem;
-            }
-            .chat-container {
-                height: 65dvh;
-                min-height: 380px;
-            }
-            .chat-messages {
-                padding: 0.75rem;
-            }
-            .chat-input-area {
-                padding: 0.6rem;
-                gap: 0.35rem;
-                flex-wrap: nowrap;
-                align-items: center;
-            }
-            .chat-input-area textarea {
-                font-size: 15px !important;
-                padding: 0.5rem !important;
-                min-height: 38px !important;
-            }
-            .chat-input-area .btn {
-                padding: 0.45rem 0.65rem !important;
-                font-size: 0.85rem !important;
-                white-space: nowrap;
-                flex-shrink: 0;
-            }
-            .chat-input-area .btn .iconify {
-                font-size: 1rem !important;
-            }
-            .bubble {
-                max-width: 90% !important;
-                padding: 0.65rem 0.8rem !important;
-                font-size: 0.9rem;
-            }
-            .msg-nickname {
-                font-size: 0.7rem !important;
-            }
-            #restore-story-btn {
-                padding: 0.45rem 0.55rem !important;
-            }
-            /* 移动端侧边栏默认折叠，只显示切换按钮 */
-            .mobile-sidebar-toggle {
-                display: flex !important;
-            }
-            .mobile-sidebar-inner {
-                display: none;
-            }
-            .mobile-sidebar-inner.open {
-                display: flex;
-            }
-            .user-list-panel {
-                padding: 0.6rem;
-                font-size: 0.85rem;
-            }
-            #chat-box-chat {
-                min-height: 80px;
-                max-height: 150px;
-            }
-            .container {
-                padding: 0.75rem;
-            }
-            header {
-                padding: 0.75rem 0;
-                margin-bottom: 1rem;
-            }
-            h1 { font-size: 1.8rem; }
-            .card { padding: 1.2rem; }
-            #current-story {
-                padding: 0.6rem !important;
-                font-size: 0.85rem;
-            }
-            #room-info-text {
-                font-size: 0.75rem !important;
-            }
-        }
-
-        .chat-container {
-            display: flex;
-            flex-direction: column;
-            background: white;
-            border-radius: var(--radius-md);
-            box-shadow: var(--shadow-md);
-            overflow: hidden;
-            height: 100%;
-        }
-
-        .chat-messages {
-            flex: 1;
-            overflow-y: auto;
-            padding: 1.5rem;
-            background: #f9fafb;
-            display: flex;
-            flex-direction: column;
-            gap: 1rem;
-        }
-
-        .bubble {
-            max-width: 80%;
-            padding: 1rem;
-            border-radius: var(--radius-md);
-            position: relative;
-            line-height: 1.5;
-            word-wrap: break-word;
-        }
-
-        .msg-user {
-            align-self: flex-end;
-            background: var(--color-primary);
-            color: white;
-            border-bottom-right-radius: 2px;
-        }
-
-        .msg-ai {
-            align-self: flex-start;
-            background: white;
-            border: 1px solid #e5e7eb;
-            color: var(--color-text-primary);
-            border-bottom-left-radius: 2px;
-        }
-        
-        .msg-nickname {
-            font-weight: 700;
-            font-size: 0.8rem;
-            margin-bottom: 0.25rem;
-            display: block;
-            opacity: 0.8;
-        }
-
-        .chat-input-area {
-            padding: 1rem;
-            background: white;
-            border-top: 1px solid #e5e7eb;
-            display: flex;
-            gap: 0.75rem;
-        }
-
-        .user-list-panel {
-            background: white;
-            border-radius: var(--radius-md);
-            box-shadow: var(--shadow-md);
-            padding: 1rem;
-            /* Height handled by flex in parent */
-            overflow-y: auto;
-            display: flex;
-            flex-direction: column;
-        }
-        
-        .user-item {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            padding: 0.5rem;
-            border-radius: var(--radius-sm);
-        }
-        
-        .user-item:hover {
-            background: #f3f4f6;
-        }
-
-        /* Hero styles */
-        .hero-wrapper {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 2rem;
-        }
-        
-        @media (max-width: 768px) {
-            .hero-wrapper {
-                flex-direction: column-reverse;
-                text-align: center;
-            }
-        }
-    </style>
 </head>
 <body>
-    <div class="container" style="max-width: 1200px;">
-        <header>
-            <div class="logo">
-                <span class="iconify" data-icon="lucide:turtle" style="color: var(--color-primary);"></span>
-                <span>海龟汤 AI</span>
-            </div>
-            <!-- Admin Link Hidden -->
-            <!-- <nav>
-                <a href="/admin/login" class="btn btn-secondary" style="padding: 0.5rem 1rem; font-size: 0.9rem;">
-                    <span class="iconify" data-icon="lucide:shield"></span> 管理员
+    <div class="app-shell">
+        <header class="site-header">
+            <a class="brand" href="/" aria-label="海龟汤首页">
+                <span class="brand-mark" aria-hidden="true">汤</span>
+                <span>海龟汤</span>
+            </a>
+            <nav class="site-nav" aria-label="主导航">
+                <a class="nav-link" href="/story_plaza">案件档案库</a>
+                <a class="icon-link" href="/admin" title="管理后台" aria-label="管理后台">
+                    <span class="iconify" data-icon="lucide:settings-2"></span>
                 </a>
-            </nav> -->
+            </nav>
         </header>
 
-        <!-- PAGE: HOME -->
-        <div id="page-home" class="page-section" style="display: block;">
-            <div id="announcement-banner" style="background: #fffbe6; border: 1px solid #fde68a; border-radius: 10px; padding: 10px 16px; margin-bottom: 1.5rem; display: none; position: relative;">
-                <div style="display: flex; justify-content: space-between; align-items: flex-start;">
-                    <div style="display: flex; align-items: flex-start; gap: 8px;">
-                        <span class="iconify" data-icon="lucide:megaphone" style="color: #d97706; font-size: 1.2rem; flex-shrink: 0; margin-top: 1px;"></span>
-                        <div id="announcement-text" style="font-size: 0.95rem; color: #92400e; line-height: 1.6; white-space: pre-wrap;"></div>
-                    </div>
-                    <button onclick="document.getElementById('announcement-banner').style.display='none'" style="background: none; border: none; cursor: pointer; font-size: 1.2rem; color: #92400e; padding: 0 4px; line-height: 1;">×</button>
+        <main>
+            <section id="page-home" class="page">
+                <div id="announcement-banner" class="notice-strip" hidden>
+                    <span class="iconify" data-icon="lucide:radio"></span>
+                    <span id="announcement-text"></span>
+                    <button id="dismiss-announcement" class="icon-button" type="button" title="关闭公告" aria-label="关闭公告">
+                        <span class="iconify" data-icon="lucide:x"></span>
+                    </button>
                 </div>
-            </div>
-            <div class="hero-wrapper">
-                <div style="flex: 1;">
-                    <h1 style="font-size: 3rem; margin-bottom: 1.5rem;">
-                        <span style="color: var(--color-primary);">海龟汤</span><br>
-                        AI 沉浸式推理
-                    </h1>
-                    <p style="font-size: 1.2rem; color: var(--color-text-secondary); margin-bottom: 2.5rem; max-width: 500px;">
-                        与高智商 AI 主持人博弈，在有限的线索中还原惊悚、悬疑或温馨的故事真相。
-                    </p>
-                    
-                    <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
-                        <button class="btn" onclick="showPage('create')" style="padding: 1rem 2rem; font-size: 1.1rem;">
-                            <span class="iconify" data-icon="lucide:plus-circle"></span> 创建房间
-                        </button>
-                        <button class="btn btn-secondary" onclick="showPage('join')" style="padding: 1rem 2rem; font-size: 1.1rem;">
-                            <span class="iconify" data-icon="lucide:log-in"></span> 加入房间
-                        </button>
-                    </div>
-                    
-                    <div style="margin-top: 2rem; display: flex; gap: 1rem;">
-                        <button class="btn btn-secondary" onclick="window.location.href='/story_plaza'">
-                            <span class="iconify" data-icon="lucide:library"></span> 故事广场
-                        </button>
-                        <button class="btn btn-secondary" onclick="window.location.href='/story_plaza#edit'">
-                            <span class="iconify" data-icon="lucide:edit"></span> 管理我的故事
-                        </button>
-                    </div>
-                </div>
-                
-                <div style="flex: 1; display: flex; justify-content: center;">
-                    <img src="{{ url_for('static', filename='images/leimiule.gif') }}" alt="Illustration" class="undraw-img" style="max-width: 100%; height: auto;">
-                </div>
-            </div>
-        </div>
 
-        <!-- PAGE: CREATE ROOM -->
-        <div id="page-create" class="page-section" style="max-width: 500px; margin: 0 auto; display: none;">
-            <div class="card">
-                <h3><span class="iconify" data-icon="lucide:plus-square"></span> 创建房间</h3>
-                <div class="form-group">
-                    <label>你的昵称</label>
-                    <input type="text" id="create-nickname" maxlength="16" placeholder="例如：福尔摩斯">
-                </div>
-                
-                <details style="margin-bottom: 1.5rem;">
-                    <summary style="cursor: pointer; color: var(--color-text-secondary); margin-bottom: 1rem;">高级 API 设置</summary>
-                    <div style="margin-bottom: 1rem;">
-                        <label style="display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap;">
-                            <span style="display: flex; align-items: center; gap: 0.35rem;">
-                                <input type="radio" name="api-mode" value="default" checked onchange="toggleApiMode()">
-                                <span>默认配置（推荐）</span>
-                            </span>
-                            <span style="display: flex; align-items: center; gap: 0.35rem;">
-                                <input type="radio" name="api-mode" value="custom" onchange="toggleApiMode()">
-                                <span>自定义配置</span>
-                            </span>
-                        </label>
-                        <div style="font-size: 0.8rem; color: #94a3b8; margin-top: 0.25rem;">默认模式：使用服务器预设的 API，只需选择模型</div>
+                <div class="home-stage">
+                    <div class="home-copy">
+                        <p class="eyebrow">MIDNIGHT ARCHIVE / CASE FILE 01</p>
+                        <h1>海龟汤<span>AI 悬疑推理案件室</span></h1>
+                        <p class="lede">阅读一段不合常理的故事，逐条提出可以判断的问题。馆藏主持人只会裁定“是”“不是”或“不重要”。</p>
+                        <div class="home-actions">
+                            <button class="action-button action-primary" type="button" data-page="create">
+                                <span class="iconify" data-icon="lucide:file-plus-2"></span>
+                                新建案件室
+                            </button>
+                            <button class="action-button action-secondary" type="button" data-page="join">
+                                <span class="iconify" data-icon="lucide:key-round"></span>
+                                输入邀请码
+                            </button>
+                        </div>
+                        <a class="text-link" href="/story_plaza">
+                            浏览案件档案库
+                            <span class="iconify" data-icon="lucide:arrow-up-right"></span>
+                        </a>
                     </div>
-                    <div id="api-default-group">
-                        <div class="form-group">
-                            <label>模型</label>
-                            <select id="create-model-select" style="width: 100%; padding: 0.5rem; border: 1px solid #e5e7eb; border-radius: var(--radius-sm);">
+                    <div class="host-hero" aria-label="AI 馆藏主持人">
+                        <span class="stage-label">AI LIBRARIAN / ONLINE</span>
+                        <img src="{{ url_for('static', filename='images/leimiule.gif') }}" alt="神秘图书馆 AI 主持人">
+                        <p class="host-quote">“档案已开启。请从最不合理的地方开始发问。”</p>
+                    </div>
+                </div>
+
+                <section class="start-strip" aria-label="推理流程">
+                    <div><b>01</b><span>查阅汤面档案</span></div>
+                    <div><b>02</b><span>逐题取得裁定</span></div>
+                    <div><b>03</b><span>还原完整真相</span></div>
+                </section>
+            </section>
+
+            <section id="page-create" class="page setup-page" hidden>
+                <div class="setup-heading">
+                    <span class="issue-no">CREATE / CASE ROOM</span>
+                    <h2>新建案件室</h2>
+                    <p>登记调查员身份，并为本次案件指定 AI 主持人。</p>
+                </div>
+                <form id="create-form" class="setup-form">
+                    <section class="form-step">
+                        <div class="step-heading"><b>01</b><span>调查员档案</span></div>
+                        <label for="create-nickname">调查员代号</label>
+                        <input id="create-nickname" type="text" maxlength="16" placeholder="例如：雾岛" autocomplete="nickname" required>
+                    </section>
+
+                    <section class="form-step">
+                        <div class="step-heading"><b>02</b><span>主持人配置</span></div>
+                        <fieldset class="api-choice">
+                            <legend>配置来源</legend>
+                            <label class="radio-option">
+                                <input type="radio" name="api-mode" value="default" checked>
+                                <span><b>服务器预设</b><small>使用管理员已保存的连接</small></span>
+                            </label>
+                            <label class="radio-option">
+                                <input type="radio" name="api-mode" value="custom">
+                                <span><b>自定义 API</b><small>仅用于当前案件室</small></span>
+                            </label>
+                        </fieldset>
+
+                        <div id="api-default-group" class="field-stack">
+                            <label for="create-model-select">裁定模型</label>
+                            <select id="create-model-select" required>
                                 <option value="">请选择模型</option>
                             </select>
                         </div>
+
+                        <div id="api-custom-group" class="field-stack" hidden>
+                            <label for="create-base-url">代理地址 (Base URL)</label>
+                            <input id="create-base-url" type="url" placeholder="https://api.example.com/v1" autocomplete="url" spellcheck="false">
+                            <label for="create-api-key">API Key</label>
+                            <input id="create-api-key" type="password" placeholder="sk-..." autocomplete="off">
+                            <label for="create-model">模型名称</label>
+                            <input id="create-model" type="text" maxlength="100" placeholder="例如：gpt-4o">
+                        </div>
+                    </section>
+
+                    <p id="create-error" class="form-error" role="alert"></p>
+                    <div class="form-actions">
+                        <button id="create-room-btn" class="action-button action-primary" type="submit">
+                            <span class="iconify" data-icon="lucide:door-open"></span>
+                            开启案件室
+                        </button>
+                        <button class="action-button action-secondary" type="button" data-page="home">返回</button>
                     </div>
-                    <div id="api-custom-group" style="display: none;">
-                        <div class="form-group">
-                            <label>代理地址 (Base URL)</label>
-                            <input type="password" id="create-base-url" placeholder="例如：https://api.example.com/v1" style="width: 100%;">
-                        </div>
-                        <div class="form-group">
-                            <label>API Key</label>
-                            <input type="password" id="create-api-key" placeholder="sk-..." style="width: 100%;">
-                        </div>
-                        <div class="form-group">
-                            <label>模型</label>
-                            <input type="text" id="create-model" placeholder="例如：gpt-4o" style="width: 100%;">
-                        </div>
+                </form>
+            </section>
+
+            <section id="page-join" class="page setup-page" hidden>
+                <div class="setup-heading">
+                    <span class="issue-no">JOIN / CASE ROOM</span>
+                    <h2>加入案件室</h2>
+                    <p>登记你的代号，再用房主提供的邀请码打开同一份档案。</p>
+                </div>
+                <form id="join-form" class="setup-form">
+                    <section class="form-step">
+                        <div class="step-heading"><b>01</b><span>调查员档案</span></div>
+                        <label for="join-nickname">调查员代号</label>
+                        <input id="join-nickname" type="text" maxlength="16" placeholder="例如：白夜" autocomplete="nickname" required>
+                    </section>
+                    <section class="form-step">
+                        <div class="step-heading"><b>02</b><span>案件凭证</span></div>
+                        <label for="join-code">房间邀请码</label>
+                        <input id="join-code" class="invite-input" type="text" maxlength="8" placeholder="ABC123" autocomplete="off" autocapitalize="characters" required>
+                    </section>
+                    <p id="join-error" class="form-error" role="alert"></p>
+                    <div class="form-actions">
+                        <button id="join-room-btn" class="action-button action-primary" type="submit">
+                            <span class="iconify" data-icon="lucide:log-in"></span>
+                            进入案件室
+                        </button>
+                        <button class="action-button action-secondary" type="button" data-page="home">返回</button>
                     </div>
-                </details>
+                </form>
+            </section>
 
-                <div style="display: flex; gap: 1rem;">
-                    <button class="btn" id="create-room-btn" style="flex: 1; justify-content: center;">创建并进入</button>
-                    <button class="btn btn-secondary" onclick="showPage('home')">返回</button>
-                </div>
-                <div id="create-error" style="color: var(--color-danger); margin-top: 1rem; text-align: center;"></div>
-            </div>
-        </div>
-
-        <!-- PAGE: JOIN ROOM -->
-        <div id="page-join" class="page-section" style="max-width: 500px; margin: 0 auto; display: none;">
-            <div class="card">
-                <h3><span class="iconify" data-icon="lucide:log-in"></span> 加入房间</h3>
-                <div class="form-group">
-                    <label>你的昵称</label>
-                    <input type="text" id="join-nickname" maxlength="16" placeholder="例如：华生">
-                </div>
-                <div class="form-group">
-                    <label>房间邀请码</label>
-                    <input type="text" id="join-code" maxlength="8" placeholder="例如：ABC12345" style="text-transform: uppercase;">
-                </div>
-                
-                <div style="display: flex; gap: 1rem;">
-                    <button class="btn" id="join-room-btn" style="flex: 1; justify-content: center;">加入游戏</button>
-                    <button class="btn btn-secondary" onclick="showPage('home')">返回</button>
-                </div>
-                <div id="join-error" style="color: var(--color-danger); margin-top: 1rem; text-align: center;"></div>
-            </div>
-        </div>
-
-        <!-- PAGE: CHAT (GAME) -->
-        <div id="page-chat" class="page-section" style="display: none;">
-            <div class="chat-layout">
-                <!-- Left: Main Chat -->
-                <div style="display: flex; flex-direction: column; gap: 1rem; height: 100%;">
-                    <!-- Room Header Info -->
-                    <div style="background: white; padding: 1rem; border-radius: var(--radius-md); box-shadow: var(--shadow-sm); display: flex; justify-content: space-between; align-items: center;">
-                        <div>
-                            <span style="color: var(--color-text-secondary); font-size: 0.9rem;">邀请码</span>
-                            <span id="invite-code" style="font-weight: 700; font-size: 1.2rem; margin-left: 0.5rem; color: var(--color-primary); letter-spacing: 1px;"></span>
-                        </div>
-                        <div id="room-info-text" style="font-size: 0.9rem; color: var(--color-text-secondary);"></div>
-                        <button class="btn btn-secondary" onclick="leaveRoom()" style="padding: 0.5rem;">
-                            <span class="iconify" data-icon="lucide:log-out"></span> 退出
+            <section id="page-room" class="page room-page" hidden>
+                <header class="chapter-header">
+                    <div class="chapter-copy">
+                        <span class="issue-no">CURRENT CASE / LIVE</span>
+                        <h2 id="chapter-title">未命名案件</h2>
+                    </div>
+                    <div class="room-meta">
+                        <span>邀请码</span>
+                        <code id="invite-code"></code>
+                        <button id="copy-invite-btn" class="icon-button" type="button" title="复制邀请码" aria-label="复制邀请码">
+                            <span class="iconify" data-icon="lucide:copy"></span>
+                        </button>
+                        <button id="leave-room-btn" class="icon-button" type="button" title="离开房间" aria-label="离开房间">
+                            <span class="iconify" data-icon="lucide:log-out"></span>
                         </button>
                     </div>
+                </header>
 
-                    <!-- Current Story Info (Collapsible or Card) -->
-                    <div id="current-story" style="background: white; padding: 1rem; border-radius: var(--radius-md); box-shadow: var(--shadow-sm);">
-                        <!-- Story content injected by JS -->
-                    </div>
-
-                    <!-- Main Chat Area -->
-                    <div class="chat-container">
-                        <div id="chat-box" class="chat-messages">
-                            <!-- Messages injected by JS -->
-                            <div style="text-align: center; color: var(--color-text-secondary); margin-top: 2rem;">
-                                <span class="iconify" data-icon="lucide:message-square" style="font-size: 2rem; opacity: 0.5;"></span>
-                                <p>游戏开始！请提问...</p>
+                <div class="room-layout">
+                    <aside class="case-sidebar" data-mobile-panel="case">
+                        <section class="host-panel">
+                            <img src="{{ url_for('static', filename='images/leimiule.gif') }}" alt="AI 馆藏主持人">
+                            <div class="host-status">
+                                <b>馆藏主持人</b>
+                                <span id="thinking-status">等待调查问题</span>
                             </div>
-                        </div>
-                        <div class="chat-input-area">
-                            <textarea id="user-input" rows="1" placeholder="输入你的问题 (支持 Enter 发送)..." style="flex: 1; resize: none;"></textarea>
-                            <button class="btn btn-secondary" id="restore-story-btn" title="故事还原" style="padding: 0.5rem 0.8rem;">
+                        </section>
+
+                        <section class="story-sheet">
+                            <span class="sheet-kicker">CASE SURFACE / 汤面</span>
+                            <div id="current-story" class="story-content">案件档案加载中。</div>
+                        </section>
+
+                        <section class="members-sheet">
+                            <div class="section-title">
+                                <span>在线调查员</span>
+                                <b id="member-count">0</b>
+                            </div>
+                            <div id="user-list" class="member-list"></div>
+                        </section>
+
+                        <section id="owner-controls" class="owner-sheet" hidden>
+                            <div class="section-title"><span>房主档案操作</span></div>
+                            <button id="open-plaza-btn" class="utility-button" type="button">
+                                <span class="iconify" data-icon="lucide:library"></span>
+                                从档案库载入
+                            </button>
+                            <label class="utility-button file-action">
+                                <span class="iconify" data-icon="lucide:upload"></span>
+                                上传题目 JSON
+                                <input id="upload-story-file" type="file" accept=".json,application/json" hidden>
+                            </label>
+                            <button id="reveal-answer-btn" class="utility-button" type="button" hidden>
                                 <span class="iconify" data-icon="lucide:book-open-check"></span>
+                                揭晓汤底
                             </button>
-                            <button class="btn" id="send-btn">
-                                <span class="iconify" data-icon="lucide:send"></span>
+                            <button id="delete-room-btn" class="utility-button danger-button" type="button">
+                                <span class="iconify" data-icon="lucide:trash-2"></span>
+                                关闭案件室
+                            </button>
+                        </section>
+                    </aside>
+
+                    <section class="ruling-ledger mobile-active" data-mobile-panel="ruling">
+                        <div class="ledger-header">
+                            <img src="{{ url_for('static', filename='images/leimiule.gif') }}" alt="馆藏主持人头像">
+                            <div>
+                                <b>逐题裁定簿</b>
+                                <span>每个问题只记录一项标准裁定</span>
+                            </div>
+                            <span id="question-count" class="counter" title="已提问题数">0</span>
+                        </div>
+                        <div id="question-queue" class="queue-strip" hidden></div>
+                        <div class="feed-shell">
+                            <div id="comic-feed" class="comic-feed" aria-live="polite"></div>
+                            <button id="jump-latest-btn" class="jump-latest-button" type="button" hidden>
+                                <span class="iconify" data-icon="lucide:arrow-down"></span>
+                                <span id="jump-latest-count">回到最新</span>
                             </button>
                         </div>
-                    </div>
+                        <form id="question-form" class="question-composer">
+                            <label class="sr-only" for="user-input">向主持人提问</label>
+                            <textarea id="user-input" rows="2" maxlength="2000" placeholder="输入一个可用“是 / 不是 / 不重要”裁定的问题" required></textarea>
+                            <div class="composer-actions">
+                                <button id="restore-story-btn" class="utility-button" type="button">
+                                    <span class="iconify" data-icon="lucide:scroll-text"></span>
+                                    提交还原
+                                </button>
+                                <button id="send-btn" class="action-button action-primary" type="submit">
+                                    <span class="iconify" data-icon="lucide:send"></span>
+                                    提交问题
+                                </button>
+                            </div>
+                        </form>
+                    </section>
+
+                    <aside class="notes-sidebar">
+                        <section class="notes-sheet" data-mobile-panel="notes">
+                            <div class="section-title">
+                                <span>个人推理笔记</span>
+                                <button id="clear-clues-btn" class="small-text-button" type="button">清空</button>
+                            </div>
+                            <div id="clue-list" class="clue-list"></div>
+                        </section>
+
+                        <section class="discussion-sheet" data-mobile-panel="chat">
+                            <div class="discussion-heading">
+                                房间群聊
+                                <span id="chat-unread" class="unread-count"></span>
+                            </div>
+                            <div class="chat-log-shell">
+                                <div id="chat-box-chat" class="room-chat-log" aria-live="polite"></div>
+                                <button id="chat-jump-latest-btn" class="jump-latest-button compact" type="button" hidden>
+                                    <span class="iconify" data-icon="lucide:arrow-down"></span>
+                                    <span id="chat-jump-latest-count">回到最新</span>
+                                </button>
+                            </div>
+                            <form id="room-chat-form" class="chat-composer">
+                                <label class="sr-only" for="chat-input">发送群聊消息</label>
+                                <input id="chat-input" type="text" maxlength="2000" placeholder="和调查员交换思路" autocomplete="off">
+                                <button id="chat-send-btn" class="icon-button" type="submit" title="发送群聊" aria-label="发送群聊">
+                                    <span class="iconify" data-icon="lucide:send"></span>
+                                </button>
+                            </form>
+                        </section>
+                    </aside>
                 </div>
 
-                <!-- Right: Sidebar -->
-                <div style="display: flex; flex-direction: column; gap: 1rem; height: 100%;" class="mobile-sidebar">
-                    <!-- Mobile Toggle Button -->
-                    <button class="btn btn-secondary mobile-sidebar-toggle" style="display: none; width: 100%; justify-content: center; font-size: 0.85rem; padding: 0.5rem;" onclick="toggleMobileSidebar()">
-                        <span class="iconify" data-icon="lucide:chevrons-left"></span> 展开侧栏
+                <nav class="room-mobile-nav" aria-label="案件室视图">
+                    <button type="button" data-room-panel="case">
+                        <span class="iconify" data-icon="lucide:book-open"></span>
+                        <span>案件</span>
                     </button>
-                    <div class="mobile-sidebar-inner" style="display: flex; flex-direction: column; gap: 1rem; height: 100%;">
-                    <!-- User List -->
-                    <div class="user-list-panel" style="flex: 0 0 auto; max-height: 200px;">
-                        <h4 style="margin-top: 0; margin-bottom: 1rem; display: flex; align-items: center; gap: 0.5rem;">
-                            <span class="iconify" data-icon="lucide:users" style="color: var(--color-primary);"></span>
-                            在线成员
-                        </h4>
-                        <div id="user-list">
-                            <!-- Users injected by JS -->
-                        </div>
-                    </div>
+                    <button class="active" type="button" data-room-panel="ruling">
+                        <span class="iconify" data-icon="lucide:stamp"></span>
+                        <span>裁定</span>
+                    </button>
+                    <button type="button" data-room-panel="notes">
+                        <span class="iconify" data-icon="lucide:notebook-pen"></span>
+                        <span>笔记</span>
+                    </button>
+                    <button type="button" data-room-panel="chat">
+                        <span class="mobile-tab-icon">
+                            <span class="iconify" data-icon="lucide:messages-square"></span>
+                            <span id="mobile-chat-unread" class="mobile-unread" hidden></span>
+                        </span>
+                        <span>群聊</span>
+                    </button>
+                </nav>
+            </section>
+        </main>
 
-                    <!-- Tools / Admin -->
-                    <div class="user-list-panel" style="flex: 0 0 auto;">
-                         <h4 style="margin-top: 0; margin-bottom: 1rem; display: flex; align-items: center; gap: 0.5rem;">
-                            <span class="iconify" data-icon="lucide:wrench" style="color: var(--color-primary);"></span>
-                            工具箱
-                        </h4>
-                        <div style="display: flex; flex-direction: column; gap: 0.5rem;">
-                             <!-- Story Ops (Admin only) -->
-                             <div id="story-ops" style="display: none;">
-                                <button class="btn btn-secondary" style="width: 100%; text-align: left; font-size: 0.9rem;" onclick="document.getElementById('upload-story-file').click()">
-                                    <span class="iconify" data-icon="lucide:upload"></span> 上传题目
-                                </button>
-                                <input type="file" id="upload-story-file" accept=".json" style="display: none;" onchange="handleUploadStory(this)">
-                                <button class="btn btn-secondary" style="width: 100%; text-align: left; font-size: 0.9rem; margin-top: 0.5rem;" onclick="showPlazaStorySelector()">
-                                    <span class="iconify" data-icon="lucide:library"></span> 从广场选择
-                                </button>
-                             </div>
-                             <button class="btn delete-btn" id="delete-room-btn" style="width: 100%; background: #fee2e2; color: #b91c1c; border: none; display: none;">
-                                <span class="iconify" data-icon="lucide:trash-2"></span> 删除房间
-                             </button>
-                        </div>
-                    </div>
+        <footer>海龟汤由 TrueFalse 创建</footer>
+    </div>
 
-                    <!-- Chat (No AI) -->
-                     <div class="user-list-panel" style="flex: 1; display: flex; flex-direction: column; min-height: 200px;">
-                        <h4 style="margin-top: 0; margin-bottom: 0.5rem;">房间群聊</h4>
-                        <div id="chat-box-chat" style="flex: 1; overflow-y: auto; background: #f9fafb; border-radius: var(--radius-sm); padding: 0.5rem; font-size: 0.9rem; margin-bottom: 0.5rem; min-height: 100px;"></div>
-                        <div style="display: flex; gap: 0.5rem;">
-                            <input type="text" id="chat-input" placeholder="聊天..." style="flex: 1; font-size: 0.9rem; padding: 0.4rem;">
-                            <button class="btn" id="chat-send-btn" style="padding: 0.4rem 0.8rem;">
-                                <span class="iconify" data-icon="lucide:send"></span>
-                            </button>
-                        </div>
-                    </div>
-                </div>
-                </div>
+    <dialog id="restore-modal" class="manga-dialog">
+        <form method="dialog" id="restore-form">
+            <button id="close-restore-btn" class="dialog-close icon-button" type="button" title="关闭" aria-label="关闭">
+                <span class="iconify" data-icon="lucide:x"></span>
+            </button>
+            <span class="issue-no">FINAL REPORT / 结案陈述</span>
+            <h2>提交故事还原</h2>
+            <p class="dialog-copy">写下完整因果链。主持人将按照汤底与胜利条件判断是否结案。</p>
+            <label class="sr-only" for="restore-input">故事还原内容</label>
+            <textarea id="restore-input" rows="7" maxlength="4000" placeholder="写下你还原的完整故事"></textarea>
+            <div class="form-actions">
+                <button class="action-button action-secondary" type="button" id="cancel-restore-btn">返回</button>
+                <button id="restore-submit-btn" class="action-button action-primary" type="submit">交给主持人裁定</button>
             </div>
+        </form>
+    </dialog>
+
+    <dialog id="resolution-dialog" class="manga-dialog resolution-dialog">
+        <div>
+            <span class="issue-no">CASE CLOSED</span>
+            <h2>本话结案</h2>
+            <p id="resolution-copy"></p>
+            <button id="close-resolution-btn" class="action-button action-primary" type="button">回到案件</button>
         </div>
-    </div>
-    
-    <!-- 故事还原弹窗 -->
-    <div id="restore-modal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.45); z-index:9999; align-items:center; justify-content:center; backdrop-filter:blur(4px);">
-        <div style="background:#fff; border-radius:16px; box-shadow:0 20px 60px rgba(2,6,23,.18); padding:20px; width:92vw; max-width:500px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-                <h3 style="margin:0; font-size:18px;">故事还原</h3>
-                <button onclick="closeRestoreModal()" style="border:none; background:none; cursor:pointer; font-size:22px; color:#64748b;">×</button>
-            </div>
-            <div style="font-size:13px; color:#64748b; margin-bottom:10px;">请输入你对整个故事真相的推测，AI 将根据胜利条件进行判断。</div>
-            <textarea id="restore-input" rows="6" placeholder="请输入你还原的故事内容..." style="width:100%; padding:10px; border:1px solid #e5e7eb; border-radius:8px; font-size:14px; resize:vertical; box-sizing:border-box;"></textarea>
-            <div style="display:flex; gap:10px; margin-top:12px; justify-content:flex-end;">
-                <button class="btn btn-secondary" onclick="closeRestoreModal()">取消</button>
-                <button class="btn" id="restore-submit-btn">提交还原</button>
-            </div>
-        </div>
-    </div>
+    </dialog>
 
-    <div style="text-align: center; padding: 2rem 0; color: #9ca3af; font-size: 0.9rem;">
-        <a href="https://github.com/mumuhaha487/Turtle_Soup" target="_blank" style="color: inherit; text-decoration: none;">Turtle_Soup</a> 由 mumuhaha 构建 | <a href="https://beian.miit.gov.cn/" target="_blank" style="color: inherit; text-decoration: none;">赣ICP备2024038464号</a>
-    </div>
+    <dialog id="plaza-modal" class="manga-dialog">
+        <form method="dialog" id="plaza-select-form">
+            <button id="close-plaza-btn" class="dialog-close icon-button" type="button" title="关闭" aria-label="关闭">
+                <span class="iconify" data-icon="lucide:x"></span>
+            </button>
+            <span class="issue-no">CASE ARCHIVE</span>
+            <h2>从档案库载入</h2>
+            <label for="plaza-story-select">选择案件</label>
+            <select id="plaza-story-select"></select>
+            <p id="plaza-select-result" class="form-error" role="alert"></p>
+            <div class="form-actions">
+                <button class="action-button action-secondary" type="button" id="cancel-plaza-btn">取消</button>
+                <button class="action-button action-primary" type="submit">载入本话</button>
+            </div>
+        </form>
+    </dialog>
 
+    <dialog id="clue-edit-modal" class="manga-dialog">
+        <form method="dialog" id="clue-edit-form">
+            <button id="close-clue-edit-btn" class="dialog-close icon-button" type="button" title="关闭" aria-label="关闭">
+                <span class="iconify" data-icon="lucide:x"></span>
+            </button>
+            <span class="issue-no">PERSONAL NOTE</span>
+            <h2>编辑推理笔记</h2>
+            <label for="clue-edit-input">问题记录</label>
+            <textarea id="clue-edit-input" rows="4" maxlength="2000" required></textarea>
+            <fieldset class="verdict-choice">
+                <legend>裁定</legend>
+                <label><input type="radio" name="clue-edit-verdict" value="yes"><span>是</span></label>
+                <label><input type="radio" name="clue-edit-verdict" value="no"><span>不是</span></label>
+                <label><input type="radio" name="clue-edit-verdict" value="neutral"><span>不重要</span></label>
+            </fieldset>
+            <div class="form-actions">
+                <button id="cancel-clue-edit-btn" class="action-button action-secondary" type="button">取消</button>
+                <button class="action-button action-primary" type="submit">保存笔记</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="confirm-dialog" class="manga-dialog confirm-dialog">
+        <form method="dialog" id="confirm-form">
+            <span class="issue-no">CONFIRM ACTION</span>
+            <h2 id="confirm-title">确认操作</h2>
+            <p id="confirm-copy" class="dialog-copy"></p>
+            <div class="form-actions">
+                <button id="confirm-cancel-btn" class="action-button action-secondary" type="button">取消</button>
+                <button id="confirm-ok-btn" class="action-button action-primary" type="submit">确认</button>
+            </div>
+        </form>
+    </dialog>
+
+    <div id="toast-region" class="toast-region" aria-live="polite"></div>
     <script src="{{ url_for('static', filename='main.js') }}"></script>
-    <script>
-        // Additional Helper for Upload Story (since it wasn't in main.js fully or relies on ID)
-        async function handleUploadStory(input) {
-            if (!input.files[0]) return;
-            const formData = new FormData();
-            formData.append('file', input.files[0]);
-            formData.append('code', roomCode); // roomCode from main.js global scope
-            formData.append('nickname', nickname);
-            
-            try {
-                const res = await fetch('/api/upload_story', {method: 'POST', body: formData});
-                const data = await res.json();
-                if (data.success) {
-                    (window.uiToast ? window.uiToast('上传成功','success') : alert('上传成功'));
-                    fetchCurrentStory(); // from main.js
-                } else {
-                    (window.uiAlert ? window.uiAlert(data.error || '上传失败','上传失败') : alert(data.error || '上传失败'));
-                }
-            } catch(e) { (window.uiAlert ? window.uiAlert('网络错误','错误') : alert('网络错误')); }
-            input.value = '';
-        }
-    </script>
 </body>
 </html>

@@ -1,6 +1,7 @@
 flask
 flask_cors
 flask-socketio
-eventlet
+simple-websocket
 openai
 python-dotenv
+flask-limiter

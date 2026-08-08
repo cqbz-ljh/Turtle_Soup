@@ -1,921 +1,948 @@
-// 移动端侧栏切换
-function toggleMobileSidebar() {
-    var inner = document.querySelector('.mobile-sidebar-inner');
-    var btn = document.querySelector('.mobile-sidebar-toggle');
-    if (!inner.classList.contains('open')) {
-        inner.classList.add('open');
-        btn.innerHTML = '<span class="iconify" data-icon="lucide:chevrons-right"></span> 收起侧栏';
-    } else {
-        inner.classList.remove('open');
-        btn.innerHTML = '<span class="iconify" data-icon="lucide:chevrons-left"></span> 展开侧栏';
-    }
-}
-function showPage(page) {
-    document.getElementById('page-home').style.display = page === 'home' ? '' : 'none';
-    document.getElementById('page-create').style.display = page === 'create' ? '' : 'none';
-    document.getElementById('page-join').style.display = page === 'join' ? '' : 'none';
-    document.getElementById('page-chat').style.display = page === 'chat' ? '' : 'none';
-    if (page === 'chat') {
-        document.getElementById('user-input').focus();
-    }
-}
-
 let socket = null;
-
-// API 模式切换（全局函数，供 onchange 调用）
-function toggleApiMode() {
-    const isDefault = document.querySelector('input[name="api-mode"]:checked').value === 'default';
-    document.getElementById('api-default-group').style.display = isDefault ? '' : 'none';
-    document.getElementById('api-custom-group').style.display = isDefault ? 'none' : '';
-}
-
-// 故事还原功能（全局函数，供 HTML onclick 调用）
-function openRestoreModal() {
-    document.getElementById('restore-input').value = '';
-    document.getElementById('restore-modal').style.display = 'flex';
-    document.getElementById('restore-input').focus();
-}
-function closeRestoreModal() {
-    document.getElementById('restore-modal').style.display = 'none';
-}
-
-document.addEventListener('DOMContentLoaded', function() {
-// 全局状态
 let roomCode = '';
 let nickname = '';
+let roomOwner = '';
 let isOwner = false;
-let isUploading = false;
-// 当前题目信息缓存
-let currentStoryInfo = null;
-let isAnswerRevealed = false;
-// ========== 无AI群聊相关 ==========
-let sendBtn;
-let createBtn;
-let joinBtn;
-// ===== 站内模态工具，替代原生 alert/confirm =====
-function uiBuildModal({title = '提示', message = '', showCancel = false, confirmText = '确定', cancelText = '取消'}) {
-    const overlay = document.createElement('div');
-    overlay.style.cssText = `
-      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45);
-      display: flex; align-items: center; justify-content: center; z-index: 9999;
-      backdrop-filter: blur(4px);
-    `;
-    const panel = document.createElement('div');
-    panel.style.cssText = `
-      width: 92vw; max-width: 420px; background: #fff; border-radius: 16px;
-      box-shadow: 0 20px 60px rgba(2, 6, 23, .18); padding: 20px 20px 16px 20px;
-      color: #0f172a; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif;
-      transform: translateY(8px); opacity: 0; transition: all .18s ease-out;
-    `;
-    panel.innerHTML = `
-      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:6px;">
-        <div style="font-weight:700; font-size:18px;">${title}</div>
-        <button id="ui-close" style="border:none;background:none;cursor:pointer;font-size:22px;line-height:1;color:#64748b;">×</button>
-      </div>
-      <div style="font-size:14px; color:#334155; line-height:1.7; white-space:pre-wrap; margin: 8px 0 16px 0;">${message}</div>
-      <div style="display:flex; gap:10px; justify-content:flex-end;">
-        ${showCancel ? `<button id="ui-cancel" style="padding:10px 14px;border-radius:10px;border:1px solid #e5e7eb;background:#fff;color:#0f172a;cursor:pointer;font-weight:600;">${cancelText}</button>` : ``}
-        <button id="ui-ok" style="padding:10px 14px;border-radius:10px;border:none;background:#059669;color:#fff;cursor:pointer;font-weight:700;">${confirmText}</button>
-      </div>
-    `;
-    overlay.appendChild(panel);
-    requestAnimationFrame(() => {
-        panel.style.transform = 'translateY(0)';
-        panel.style.opacity = '1';
-    });
-    return {overlay, panel};
+let storyKey = '';
+let messages = [];
+let chatMessages = [];
+let queueState = {active: null, pending: [], locked: false};
+let personalClues = [];
+let roomResolved = false;
+let chatUnread = 0;
+let tabUnread = 0;
+let heartbeatTimer = null;
+let editingClueIndex = -1;
+let confirmResolver = null;
+let lastResetCaseId = '';
+
+const followState = {
+    ruling: {initialized: false, unseen: 0},
+    chat: {initialized: false, unseen: 0},
+};
+
+const baseDocumentTitle = '海龟汤 - AI 悬疑推理';
+
+const $ = (id) => document.getElementById(id);
+
+function iconElement(name) {
+    const icon = document.createElement('span');
+    icon.className = 'iconify';
+    icon.dataset.icon = name;
+    return icon;
 }
-function uiAlert(message, title = '提示') {
-    return new Promise(resolve => {
-        const {overlay} = uiBuildModal({title, message, showCancel: false, confirmText: '知道了'});
-        overlay.querySelector('#ui-close').onclick = () => { document.body.removeChild(overlay); resolve(); };
-        overlay.querySelector('#ui-ok').onclick = () => { document.body.removeChild(overlay); resolve(); };
-        document.body.appendChild(overlay);
-    });
+
+function toast(message, type = 'info') {
+    const item = document.createElement('div');
+    item.className = `toast ${type}`;
+    item.textContent = message;
+    $('toast-region').append(item);
+    window.setTimeout(() => item.remove(), 3600);
 }
-function uiConfirm(message, title = '确认') {
-    return new Promise(resolve => {
-        const {overlay} = uiBuildModal({title, message, showCancel: true, confirmText: '确定', cancelText: '取消'});
-        overlay.querySelector('#ui-close').onclick = () => { document.body.removeChild(overlay); resolve(false); };
-        overlay.querySelector('#ui-cancel').onclick = () => { document.body.removeChild(overlay); resolve(false); };
-        overlay.querySelector('#ui-ok').onclick = () => { document.body.removeChild(overlay); resolve(true); };
-        document.body.appendChild(overlay);
-    });
-}
-function uiToast(message, type = 'info') {
-    const bar = document.createElement('div');
-    const bg = type === 'success' ? '#059669' : (type === 'error' ? '#ef4444' : '#334155');
-    bar.style.cssText = `
-      position: fixed; right: 16px; bottom: 16px; max-width: 360px; z-index: 9999;
-      background: ${bg}; color: #fff; border-radius: 12px; padding: 12px 14px; box-shadow: 0 10px 30px rgba(2,6,23,.2);
-      font-size: 14px; line-height: 1.6;
-      transform: translateY(12px); opacity: 0; transition: all .2s ease-out;
-    `;
-    bar.textContent = message;
-    document.body.appendChild(bar);
-    requestAnimationFrame(() => { bar.style.transform = 'translateY(0)'; bar.style.opacity = '1'; });
-    setTimeout(() => {
-        bar.style.transform = 'translateY(12px)'; bar.style.opacity = '0';
-        setTimeout(() => bar.remove(), 200);
-    }, 1800);
-}
-// 创建房间
-createBtn = document.getElementById('create-room-btn');
-createBtn.onclick = async function() {
-    const nick = document.getElementById('create-nickname').value.trim();
-    if (!nick) {
-        document.getElementById('create-error').textContent = '请填写昵称';
+
+function markUnread(message, type = 'info') {
+    if (document.hidden) {
+        tabUnread += 1;
+        document.title = `(${tabUnread}) ${baseDocumentTitle}`;
         return;
     }
-    const isDefault = document.querySelector('input[name="api-mode"]:checked').value === 'default';
-    let body;
-    if (isDefault) {
-        const model = document.getElementById('create-model-select').value;
-        if (!model) {
-            document.getElementById('create-error').textContent = '请选择模型';
-            return;
+    toast(message, type);
+}
+
+function clearTabUnread() {
+    tabUnread = 0;
+    document.title = baseDocumentTitle;
+}
+
+function showPage(name) {
+    ['home', 'create', 'join', 'room'].forEach((page) => {
+        const element = $(`page-${page}`);
+        if (element) element.hidden = page !== name;
+    });
+    document.body.classList.toggle('room-mode', name === 'room');
+    if (name !== 'room') {
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({top: 0, behavior: reducedMotion ? 'auto' : 'smooth'});
+    }
+}
+
+function noteStorageKey(caseId = storyKey) {
+    return `turtle-soup:notes:${roomCode}:${nickname}:${caseId}`;
+}
+
+function activeCaseStorageKey() {
+    return `turtle-soup:active-case:${roomCode}:${nickname}`;
+}
+
+function adoptCaseId(caseId) {
+    const nextCaseId = String(caseId || '').trim();
+    if (!nextCaseId) return false;
+    const previousRuntimeCase = storyKey;
+    const previousStoredCase = localStorage.getItem(activeCaseStorageKey()) || '';
+    [previousRuntimeCase, previousStoredCase].forEach((previousCase) => {
+        if (previousCase && previousCase !== nextCaseId) {
+            localStorage.removeItem(noteStorageKey(previousCase));
         }
-        body = JSON.stringify({nickname: nick, use_default: true, model});
+    });
+    localStorage.setItem(activeCaseStorageKey(), nextCaseId);
+    storyKey = nextCaseId;
+    return Boolean(previousRuntimeCase && previousRuntimeCase !== nextCaseId);
+}
+
+function loadPersonalClues() {
+    try {
+        personalClues = JSON.parse(localStorage.getItem(noteStorageKey()) || '[]');
+        if (!Array.isArray(personalClues)) personalClues = [];
+        personalClues = personalClues.map((clue) => clue?.type === 'neutral' ? {...clue, label: '不重要'} : clue);
+    } catch (_) {
+        personalClues = [];
+    }
+    renderClues();
+}
+
+function savePersonalClues() {
+    if (!storyKey) return;
+    localStorage.setItem(noteStorageKey(), JSON.stringify(personalClues));
+}
+
+function isNearBottom(element, threshold = 72) {
+    return element.scrollHeight - element.scrollTop - element.clientHeight <= threshold;
+}
+
+function updateJumpIndicator(kind) {
+    const state = followState[kind];
+    const button = $(kind === 'ruling' ? 'jump-latest-btn' : 'chat-jump-latest-btn');
+    const label = $(kind === 'ruling' ? 'jump-latest-count' : 'chat-jump-latest-count');
+    button.hidden = state.unseen <= 0;
+    label.textContent = state.unseen > 0 ? `${state.unseen} 条新记录 / 回到最新` : '回到最新';
+}
+
+function clearFollowNotice(kind) {
+    followState[kind].unseen = 0;
+    updateJumpIndicator(kind);
+}
+
+function jumpToLatest(kind) {
+    const element = $(kind === 'ruling' ? 'comic-feed' : 'chat-box-chat');
+    element.scrollTop = element.scrollHeight;
+    followState[kind].initialized = true;
+    clearFollowNotice(kind);
+}
+
+function answerType(reply) {
+    const content = String(reply || '').trim();
+    if (content.startsWith('是')) return {type: 'yes', label: '是'};
+    if (content.startsWith('不是')) return {type: 'no', label: '不是'};
+    if (content.startsWith('不重要')) return {type: 'neutral', label: '不重要'};
+    return null;
+}
+
+function renderClues() {
+    const list = $('clue-list');
+    list.replaceChildren();
+    if (!personalClues.length) {
+        const empty = document.createElement('div');
+        empty.className = 'clue-empty';
+        empty.textContent = '你的裁定笔记会保存在这里';
+        list.append(empty);
+        return;
+    }
+    personalClues.slice().reverse().forEach((clue, reverseIndex) => {
+        const index = personalClues.length - reverseIndex - 1;
+        const item = document.createElement('div');
+        item.className = 'clue-item';
+        const tag = document.createElement('span');
+        tag.className = `clue-tag ${clue.type}`;
+        tag.textContent = clue.label;
+        const text = document.createElement('p');
+        text.textContent = clue.question;
+        const actions = document.createElement('div');
+        actions.className = 'clue-actions';
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.title = '编辑笔记';
+        edit.setAttribute('aria-label', '编辑笔记');
+        edit.append(iconElement('lucide:pencil'));
+        edit.addEventListener('click', () => editClue(index));
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.title = '删除笔记';
+        remove.setAttribute('aria-label', '删除笔记');
+        remove.append(iconElement('lucide:trash-2'));
+        remove.addEventListener('click', () => {
+            personalClues.splice(index, 1);
+            savePersonalClues();
+            renderClues();
+        });
+        actions.append(edit, remove);
+        item.append(tag, text, actions);
+        list.append(item);
+    });
+    if (window.Iconify) window.Iconify.scan(list);
+}
+
+function editClue(index) {
+    const clue = personalClues[index];
+    if (!clue) return;
+    editingClueIndex = index;
+    $('clue-edit-input').value = clue.question;
+    const selected = document.querySelector(`input[name="clue-edit-verdict"][value="${clue.type}"]`);
+    if (selected) selected.checked = true;
+    $('clue-edit-modal').showModal();
+    $('clue-edit-input').focus();
+}
+
+function submitClueEdit(event) {
+    event.preventDefault();
+    const clue = personalClues[editingClueIndex];
+    const question = $('clue-edit-input').value.trim();
+    const selected = document.querySelector('input[name="clue-edit-verdict"]:checked');
+    if (!clue || !question || !selected) return;
+    const type = selected.value;
+    const label = type === 'yes' ? '是' : type === 'no' ? '不是' : '不重要';
+    personalClues[editingClueIndex] = {question, type, label};
+    savePersonalClues();
+    renderClues();
+    editingClueIndex = -1;
+    $('clue-edit-modal').close();
+}
+
+function closeClueEdit() {
+    editingClueIndex = -1;
+    $('clue-edit-modal').close();
+}
+
+function confirmAction(message, title = '确认操作', confirmLabel = '确认') {
+    if (confirmResolver) settleConfirm(false);
+    $('confirm-title').textContent = title;
+    $('confirm-copy').textContent = message;
+    $('confirm-ok-btn').textContent = confirmLabel;
+    $('confirm-dialog').showModal();
+    return new Promise((resolve) => { confirmResolver = resolve; });
+}
+
+function settleConfirm(confirmed) {
+    if ($('confirm-dialog').open) $('confirm-dialog').close();
+    const resolve = confirmResolver;
+    confirmResolver = null;
+    if (resolve) resolve(confirmed);
+}
+
+function addPersonalClue(question, reply) {
+    const verdict = answerType(reply);
+    if (!question || !verdict || personalClues.some((clue) => clue.question === question && clue.label === verdict.label)) return;
+    personalClues.push({question, ...verdict});
+    savePersonalClues();
+    renderClues();
+}
+
+function messageQuestion(message) {
+    if (message.question_id) {
+        const matched = messages.find((item) => item.id === message.question_id);
+        if (matched) return matched.content;
+    }
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+        if (messages[index].role === 'user') return messages[index].content;
+    }
+    return '';
+}
+
+function renderComic(options = {}) {
+    if (typeof options === 'boolean') options = {forceLatest: options};
+    const feed = $('comic-feed');
+    const state = followState.ruling;
+    const oldScrollTop = feed.scrollTop;
+    const shouldFollow = Boolean(options.forceLatest) || !state.initialized || isNearBottom(feed);
+    feed.replaceChildren();
+    if (!messages.length) {
+        const empty = document.createElement('div');
+        empty.className = 'comic-empty';
+        empty.textContent = '本话尚未开始。提交第一个问题，主持人会给出裁定。';
+        feed.append(empty);
     } else {
-        const base_url = document.getElementById('create-base-url').value.trim();
-        const api_key = document.getElementById('create-api-key').value.trim();
-        const model = document.getElementById('create-model').value.trim();
-        if (!base_url || !api_key || !model) {
-            document.getElementById('create-error').textContent = '请填写完整的 API 配置';
-            return;
-        }
-        body = JSON.stringify({nickname: nick, use_default: false, base_url, api_key, model});
-    }
-    createBtn.disabled = true;
-    document.getElementById('create-error').textContent = '';
-    try {
-        const res = await fetch('/api/create_room', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body
-        });
-        const data = await res.json();
-        if (data.code) {
-            roomCode = data.code;
-            nickname = nick;
-            isOwner = true;
-            enterChat();
-        } else {
-            document.getElementById('create-error').textContent = data.error || '创建失败';
-        }
-    } catch (e) {
-        document.getElementById('create-error').textContent = '网络错误';
-    }
-    createBtn.disabled = false;
-};
-// 加入房间
-joinBtn = document.getElementById('join-room-btn');
-joinBtn.onclick = async function() {
-    const nick = document.getElementById('join-nickname').value.trim();
-    const code = document.getElementById('join-code').value.trim().toUpperCase();
-    if (!nick || !code) {
-        document.getElementById('join-error').textContent = '请填写完整信息';
-        return;
-    }
-    joinBtn.disabled = true;
-    document.getElementById('join-error').textContent = '';
-    try {
-        const res = await fetch('/api/join_room', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({nickname: nick, code})
-        });
-        const data = await res.json();
-        if (data.success) {
-            roomCode = code;
-            nickname = nick;
-            isOwner = false;
-            enterChat(data.room);
-        } else {
-            document.getElementById('join-error').textContent = data.error || '加入失败';
-        }
-    } catch (e) {
-        document.getElementById('join-error').textContent = '网络错误';
-    }
-    joinBtn.disabled = false;
-};
-
-// 进入群聊页
-function enterChat(roomInfo) {
-    showPage('chat');
-    document.getElementById('invite-code').textContent = roomCode;
-    document.getElementById('room-info-text').textContent = roomInfo ? `房主: ${roomInfo.owner} | 模型: ${roomInfo.model}` : '';
-    window.roomOwner = roomInfo ? roomInfo.owner : '';
-    document.getElementById('delete-room-btn').style.display = isOwner ? '' : 'none';
-    document.getElementById('user-input').value = '';
-    document.getElementById('chat-box').innerHTML = '<div style="text-align:center;color:#94a3b8;margin-top:2rem;">正在连接...</div>';
-    document.getElementById('chat-box-chat').innerHTML = '';
-    document.getElementById('story-ops').style.display = isOwner ? '' : 'none';
-    setupUploadBtn();
-    fetchCurrentStory();
-    saveSession();
-    // 断开旧 socket
-    if (socket) { socket.disconnect(); socket = null; }
-    // 建立 WebSocket 连接 - Socket.IO 自动处理 ws/wss 升级
-    socket = io({transports: ['websocket', 'polling']});
-    socket.on('connect', function() {
-        socket.emit('join', {code: roomCode, nickname});
-    });
-    socket.on('initial_state', function(data) {
-        renderMessagesIncremental(data.messages || []);
-        if (data.chat_messages) renderChatMessagesIncremental(data.chat_messages);
-    });
-    socket.on('user_message', function(msg) {
-        appendMessage(msg);
-    });
-    socket.on('ai_reply', function(msg) {
-        appendMessage(msg);
-    });
-    socket.on('chat_message', function(msg) {
-        appendChatMessage(msg);
-    });
-    socket.on('online_users_update', function(data) {
-        renderOnlineUsers(data.users || []);
-    });
-    socket.on('pass', function(data) {
-        if (!window._popupPassedFlag) {
-            window._popupPassedFlag = true;
-            showPopup(data.message || '恭喜过关');
-        }
-    });
-    socket.on('story_update', function() {
-        fetchCurrentStory();
-    });
-    socket.on('room_closed', function(data) {
-        uiToast('房间已被关闭', 'error');
-        setTimeout(function() { leaveRoom(); }, 1500);
-    });
-    socket.on('disconnect', function() {
-        uiToast('连接已断开，正在重连...', 'error');
-    });
-    // 心跳
-    window._heartbeatInterval = setInterval(function() {
-        if (socket && socket.connected) socket.emit('heartbeat');
-    }, 30000);
-    window._popupPassedFlag = false;
-}
-
-// 发送消息
-sendBtn = document.getElementById('send-btn');
-sendBtn.onclick = async function() {
-    const content = document.getElementById('user-input').value.trim();
-    if (!content) return;
-    sendBtn.disabled = true;
-    document.getElementById('user-input').disabled = true;
-    try {
-        await sendAIMessage(content);
-        document.getElementById('user-input').value = '';
-    } catch (e) {}
-    sendBtn.disabled = false;
-    document.getElementById('user-input').disabled = false;
-    document.getElementById('user-input').focus();
-};
-
-// 故事还原按钮绑定
-document.getElementById('restore-modal').addEventListener('click', function(e) {
-    if (e.target === this) closeRestoreModal();
-});
-document.getElementById('restore-story-btn').onclick = function() {
-    openRestoreModal();
-};
-document.getElementById('restore-submit-btn').onclick = function() {
-    var content = document.getElementById('restore-input').value.trim();
-    if (!content) { uiToast('请输入还原的故事内容', 'error'); return; }
-    if (!socket || !socket.connected) { uiToast('连接已断开', 'error'); return; }
-    socket.emit('restore_story', {content: content});
-    closeRestoreModal();
-    uiToast('故事还原已提交，请等待 AI 判断...', 'info');
-};
-
-document.getElementById('user-input').addEventListener('keydown', function(e) {
-    if (e.key === 'Enter') {
-        sendBtn.click();
-    }
-});
-
-// WebSocket 消息渲染 - 增量追加
-function renderMessagesIncremental(msgs) {
-    const chatBox = document.getElementById('chat-box');
-    chatBox.innerHTML = '';
-    for (const msg of msgs) {
-        appendMessageTo(chatBox, msg);
-    }
-    chatBox.scrollTop = chatBox.scrollHeight;
-}
-
-function appendMessage(msg) {
-    const chatBox = document.getElementById('chat-box');
-    const isAtBottom = chatBox.scrollTop + chatBox.clientHeight >= chatBox.scrollHeight - 20;
-    appendMessageTo(chatBox, msg);
-    if (isAtBottom) {
-        chatBox.scrollTop = chatBox.scrollHeight;
-    }
-}
-
-function appendMessageTo(container, msg) {
-    if (msg.role === 'system') {
-        const div = document.createElement('div');
-        div.style.cssText = 'text-align:center;color:#94a3b8;font-size:13px;margin:6px 0;';
-        div.innerHTML = escapeHtml(msg.content);
-        container.appendChild(div);
-        return;
-    }
-    const div = document.createElement('div');
-    div.className = 'bubble ' + (msg.role === 'user' ? 'msg-user' : 'msg-ai');
-    div.innerHTML = '<span class="msg-nickname">' + escapeHtml(msg.nickname) + '</span>: ' + escapeHtml(msg.content);
-    container.appendChild(div);
-}
-
-function renderChatMessagesIncremental(msgs) {
-    const box = document.getElementById('chat-box-chat');
-    box.innerHTML = '';
-    for (const msg of msgs) {
-        appendChatMessageTo(box, msg);
-    }
-    box.scrollTop = box.scrollHeight;
-}
-
-function appendChatMessage(msg) {
-    const box = document.getElementById('chat-box-chat');
-    const isAtBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
-    appendChatMessageTo(box, msg);
-    if (isAtBottom) {
-        box.scrollTop = box.scrollHeight;
-    }
-}
-
-function appendChatMessageTo(box, msg) {
-    let content = escapeHtml(msg.content);
-    const users = (currentOnlineUsers || []);
-    users.forEach(function(u) {
-        if (u && content.indexOf('@' + u) !== -1) {
-            content = content.split('@' + u).join('<span style="background:yellow;color:#d97706;padding:1px 4px;border-radius:4px;">@' + u + '</span>');
-        }
-    });
-    const div = document.createElement('div');
-    div.style.cssText = 'margin:2px 0;line-height:1.7;';
-    div.innerHTML = '<span class="msg-nickname" style="color:#3b82f6;">' + escapeHtml(msg.nickname) + '</span>: ' + content;
-    box.appendChild(div);
-}
-
-// 删除旧的 renderMessages 和 renderChatMessages 函数（已被上方增量版本替代）
-function escapeHtml(text) {
-    if (!text) return '';
-    return text.replace(/[&<>"']/g, function(c) {
-        return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
-    }).replace(/\n/g, '<br>');
-}
-
-// 删除房间
-const deleteBtn = document.getElementById('delete-room-btn');
-deleteBtn.onclick = async function() {
-    const ok = await uiConfirm('确定要删除房间吗？', '删除房间');
-    if (!ok) return;
-    try {
-        await fetch('/api/delete_room', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({code: roomCode, nickname})
-        });
-        uiToast('房间已删除', 'success');
-        leaveRoom();
-    } catch (e) {}
-};
-
-// 退出房间
-function leaveRoom() {
-    if (window._heartbeatInterval) { clearInterval(window._heartbeatInterval); window._heartbeatInterval = null; }
-    if (socket) { socket.disconnect(); socket = null; }
-    roomCode = '';
-    nickname = '';
-    isOwner = false;
-    localStorage.removeItem('haigui_room');
-    showPage('home');
-}
-
-// 新增：上传题目、切换题目、显示当前题面
-function renderStory(story) {
-    currentStoryInfo = story;
-    isAnswerRevealed = !!(story && story.answer && story.answer.length > 0);
-    const storyDiv = document.getElementById('current-story');
-    let html = '';
-    if (!story) {
-        html = '<em>暂无题目，请房主上传海龟汤题目</em>';
-    } else {
-        html += '<div style="margin-bottom:8px;font-weight:600;">汤面：</div>';
-        html += '<div style="margin-bottom:10px;line-height:1.7;">' + escapeHtml(story.surface || '') + '</div>';
-        if (story.answer && story.answer.length > 0) {
-            html += '<div style="margin-top:12px;padding:10px;background:#fef3c7;border:1px solid #fde68a;border-radius:8px;line-height:1.8;font-size:0.95rem;color:#92400e;">';
-            html += '<div style="font-weight:700;margin-bottom:4px;color:#b45309;">已揭晓答案：</div>';
-            html += '<div style="white-space:pre-wrap;">' + escapeHtml(story.answer) + '</div>';
-            html += '</div>';
-        }
-    }
-    // 房主操作区
-    if (isOwner && story) {
-        html += `<div style=\"margin-top:10px;\">`;
-        if (!story.answer || story.answer.length === 0) {
-            html += `<button class=\"btn\" id=\"reveal-answer-btn\">揭晓答案</button>`;
-        }
-        html += `</div>`;
-    }
-    storyDiv.innerHTML = html;
-    // 绑定房主操作按钮
-    if (isOwner && story) {
-        const revealBtn = document.getElementById('reveal-answer-btn');
-        if (revealBtn) {
-            revealBtn.onclick = async function() {
-                const ok = await uiConfirm('确定要揭晓答案吗？', '揭晓答案');
-                if (!ok) return;
-                await fetch('/api/reveal_answer', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({code: roomCode, nickname})
-                });
-                fetchCurrentStory();
-            };
-        }
-    }
-}
-
-// 新增：从故事广场加载故事
-async function loadStoryFromPlaza(filename) {
-    try {
-        const response = await fetch('/api/load_story_from_plaza', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({code: roomCode, nickname, filename})
-        });
-        const data = await response.json();
-        if (data.success) {
-            alert('故事加载成功');
-            fetchCurrentStory();
-            fetchStoryList && fetchStoryList();
-        } else {
-            alert('加载失败：' + (data.error || '未知错误'));
-        }
-    } catch (error) {
-        alert('加载失败：网络错误');
-    }
-}
-
-// 新增：获取故事广场列表
-async function getPlazaStories() {
-    try {
-        const response = await fetch('/api/get_plaza_stories');
-        const data = await response.json();
-        return data.stories;
-    } catch (error) {
-        console.error('获取故事广场失败:', error);
-        return [];
-    }
-}
-
-// 新增：显示故事广场选择窗口（美化弹窗+下拉）
-async function showPlazaStorySelector() {
-    const stories = await getPlazaStories();
-    if (stories.length === 0) {
-        alert('故事广场暂无故事');
-        return;
-    }
-    // 构建弹窗
-    let modal = document.getElementById('plaza-modal');
-    if (!modal) {
-        modal = document.createElement('div');
-        modal.id = 'plaza-modal';
-        modal.style = 'display:flex;position:fixed;left:0;top:0;width:100vw;height:100vh;background:rgba(0,0,0,0.18);z-index:999;align-items:center;justify-content:center;';
-        modal.innerHTML = `
-        <div style="background:#fff;padding:32px 24px;border-radius:16px;box-shadow:0 8px 32px 0 rgba(31,38,135,0.15);max-width:340px;width:90vw;">
-            <h3 style="color:#3b82f6;text-align:center;margin-bottom:18px;">从故事广场加载</h3>
-            <form id="plaza-select-form">
-                <div class="form-group">
-                    <label>选择故事编号</label>
-                    <select id="plaza-story-select" style="width:100%;padding:8px 6px;border-radius:8px;border:1.5px solid #cbd5e1;font-size:15px;background:#f8fafc;">
-                        ${stories.map(story => `<option value="${story.filename}">${story.name} ${story.id}</option>`).join('')}
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>或直接输入编号</label>
-                    <input type="text" id="plaza-story-input" placeholder="如: #00001" style="width:100%;padding:8px 6px;border-radius:8px;border:1.5px solid #cbd5e1;font-size:15px;background:#f8fafc;">
-                    <div id="plaza-story-match" style="margin-top:4px;font-size:13px;color:#64748b;"></div>
-                </div>
-                <button class="btn start-btn" type="submit" style="width:100%;margin-top:10px;">加载</button>
-                <button class="btn" type="button" onclick="closePlazaModal()" style="width:100%;background:#e5e7eb;color:#334155;margin-top:8px;">取消</button>
-            </form>
-            <div id="plaza-select-result" style="margin-top:10px;"></div>
-        </div>`;
-        document.body.appendChild(modal);
-        window.closePlazaModal = function() { modal.style.display = 'none'; };
-        
-        // 输入编号时自动匹配
-        const input = modal.querySelector('#plaza-story-input');
-        const matchDiv = modal.querySelector('#plaza-story-match');
-        input.addEventListener('input', function() {
-            const inputValue = this.value.trim();
-            if (inputValue) {
-                const matchedStory = stories.find(story => story.id === inputValue);
-                if (matchedStory) {
-                    matchDiv.innerHTML = `匹配到: ${matchedStory.name}`;
-                    matchDiv.style.color = '#10b981';
-                } else {
-                    matchDiv.innerHTML = '未找到该编号的故事';
-                    matchDiv.style.color = '#f87171';
+        const records = [];
+        const questionById = new Map();
+        let lastUnjudged = null;
+        messages.forEach((message) => {
+            if (message.role === 'user') {
+                const record = {kind: 'question', message, reply: null};
+                records.push(record);
+                if (message.id) questionById.set(message.id, record);
+                lastUnjudged = record;
+                return;
+            }
+            if (message.role === 'assistant') {
+                const record = (message.question_id && questionById.get(message.question_id)) || lastUnjudged;
+                if (record) {
+                    record.reply = message;
+                    lastUnjudged = null;
                 }
+                return;
+            }
+            records.push({kind: message.role, message});
+        });
+        let questionNumber = 0;
+        records.forEach((record) => {
+            const panel = document.createElement('article');
+            if (record.kind === 'question') {
+                questionNumber += 1;
+                panel.className = 'judgement-card';
+                const header = document.createElement('div');
+                header.className = 'judgement-header';
+                const order = document.createElement('span');
+                order.textContent = `QUESTION ${String(questionNumber).padStart(2, '0')}`;
+                const author = document.createElement('b');
+                author.textContent = record.message.nickname || '调查员';
+                header.append(order, author);
+                const question = document.createElement('p');
+                question.className = 'judgement-question';
+                question.textContent = record.message.content;
+                const ruling = document.createElement('div');
+                ruling.className = 'judgement-ruling';
+                const result = record.reply && answerType(record.reply.content);
+                const badge = document.createElement('span');
+                badge.className = `verdict-badge verdict-${result ? result.type : record.reply ? 'unknown' : 'pending'}`;
+                badge.textContent = result ? result.label : record.reply ? '裁定异常' : '裁定中';
+                ruling.append(badge);
+                panel.append(header, question, ruling);
             } else {
-                matchDiv.innerHTML = '';
+                const verdictFailed = record.kind === 'verdict' && String(record.message.content || '').includes('错误');
+                panel.className = `comic-panel ${record.kind === 'verdict' ? `verdict ${verdictFailed ? 'failed' : 'passed'}` : 'system'}`;
+                const label = document.createElement('div');
+                label.className = 'panel-label';
+                label.textContent = record.kind === 'resolution' ? `${record.message.nickname} 提交了故事还原` : record.kind === 'verdict' ? '结案裁定' : '案件记录';
+                const content = document.createElement('p');
+                content.textContent = record.message.content;
+                panel.append(label, content);
             }
+            feed.append(panel);
         });
-        
-        document.getElementById('plaza-select-form').onsubmit = async function(e) {
-            e.preventDefault();
-            const filename = document.getElementById('plaza-story-select').value;
-            const inputValue = document.getElementById('plaza-story-input').value.trim();
-            let targetFilename = filename;
-            
-            // 如果输入了编号，优先使用输入的编号
-            if (inputValue) {
-                const matchedStory = stories.find(story => story.id === inputValue);
-                if (matchedStory) {
-                    targetFilename = matchedStory.filename;
-                } else {
-                    document.getElementById('plaza-select-result').innerHTML = '<div class="error">未找到该编号的故事</div>';
-                    return;
-                }
-            }
-            
-            if (!targetFilename) return;
-            try {
-                const response = await fetch('/api/load_story_from_plaza', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({code: roomCode, nickname, filename: targetFilename})
-                });
-                const data = await response.json();
-                if (data.success) {
-                    alert('故事加载成功');
-                    closePlazaModal();
-                    fetchCurrentStory();
-                    fetchStoryList && fetchStoryList();
-                } else {
-                    document.getElementById('plaza-select-result').innerHTML = '<div class="error">' + (data.error || '加载失败') + '</div>';
-                }
-            } catch (error) {
-                document.getElementById('plaza-select-result').innerHTML = '<div class="error">网络错误</div>';
-            }
-        };
-    } else {
-        // 刷新下拉选项
-        const select = modal.querySelector('#plaza-story-select');
-        select.innerHTML = stories.map(story => `<option value="${story.filename}">${story.name} ${story.id}</option>`).join('');
-        modal.style.display = 'flex';
     }
-    modal.style.display = 'flex';
+    const questions = messages.filter((message) => message.role === 'user').length;
+    $('question-count').textContent = String(questions);
+    if (options.resetNotice) state.unseen = 0;
+    if (shouldFollow) {
+        feed.scrollTop = feed.scrollHeight;
+        state.unseen = 0;
+    } else {
+        feed.scrollTop = oldScrollTop;
+        state.unseen += Number(options.newItems || 0);
+    }
+    state.initialized = true;
+    updateJumpIndicator('ruling');
 }
 
-// 修复上传题目按钮
-function setupUploadBtn() {
-    const storyOps = document.getElementById('story-ops');
-    if (!storyOps) return;
-    storyOps.innerHTML = `
-        <div style="margin-bottom: 12px;">
-            <input type="file" id="story-file" accept=".json" multiple style="display:none;">
-            <button class="btn" id="upload-story-btn">上传题目 (json)</button>
-            <button class="btn" id="load-plaza-btn">从故事广场加载</button>
-            <div style="color: #64748b; font-size: 12px; margin-top: 4px;">文件大小不能超过20MB</div>
-        </div>
-        <div id="story-list" style="margin-bottom: 12px;"></div>
-    `;
-    document.getElementById('upload-story-btn').onclick = function() {
-        document.getElementById('story-file').click();
-    };
-    document.getElementById('load-plaza-btn').onclick = function() {
-        showPlazaStorySelector();
-    };
-    document.getElementById('story-file').onchange = async function() {
-        if (isUploading) return;
-        isUploading = true;
-        const files = this.files;
-        if (files.length === 0) {
-            isUploading = false;
-            return;
+function appendComicMessage(message) {
+    if (message.id && messages.some((item) => item.id === message.id)) return;
+    messages.push(message);
+    renderComic({newItems: 1});
+    if (message.role === 'assistant') {
+        const verdict = answerType(message.content);
+        if (verdict) {
+            addPersonalClue(messageQuestion(message), message.content);
+            markUnread(`AI 主持人裁定：${verdict.label}`, 'success');
+        } else {
+            markUnread('AI 主持人未能给出标准裁定', 'error');
         }
-        const formData = new FormData();
-        for (let file of files) {
-            formData.append('file', file);
+    }
+}
+
+function rebuildPersonalCluesIfNew() {
+    if (personalClues.length) return;
+    let latestQuestion = '';
+    messages.forEach((message) => {
+        if (message.role === 'user') latestQuestion = message.content;
+        if (message.role === 'assistant') addPersonalClue(messageQuestion(message) || latestQuestion, message.content);
+    });
+}
+
+function renderQueue(queue = queueState) {
+    queueState = queue || {active: null, pending: [], locked: false};
+    const strip = $('question-queue');
+    strip.replaceChildren();
+    const hasQueue = queueState.active || queueState.pending.length || queueState.locked;
+    strip.hidden = !hasQueue;
+    if (queueState.locked) {
+        strip.textContent = roomResolved ? '本话已结案。' : '主持人正在裁定结案陈述。';
+    } else {
+        if (queueState.active) {
+            const active = document.createElement('div');
+            active.className = 'queue-current';
+            active.textContent = `正在裁定：${queueState.active.nickname} 的问题`;
+            strip.append(active);
         }
-        formData.append('code', roomCode);
-        formData.append('nickname', nickname);
-        try {
-            const res = await fetch('/api/upload_story', {
-                method: 'POST',
-                body: formData
+        if (queueState.pending.length) {
+            const list = document.createElement('div');
+            list.className = 'queue-list';
+            queueState.pending.forEach((item, index) => {
+                const entry = document.createElement('span');
+                entry.className = 'queue-item';
+                entry.append(document.createTextNode(`${index + 1}. ${item.nickname}`));
+                if (item.nickname === nickname) {
+                    const cancel = document.createElement('button');
+                    cancel.type = 'button';
+                    cancel.title = '取消待处理问题';
+                    cancel.textContent = '×';
+                    cancel.addEventListener('click', () => socket.emit('cancel_queued_question', {id: item.id}));
+                    entry.append(cancel);
+                }
+                list.append(entry);
             });
-            const data = await res.json();
-            if (data.success) {
-                alert(`上传成功，共${data.count}个题目`);
-                fetchCurrentStory();
-                fetchStoryList && fetchStoryList();
-            } else {
-                alert('上传失败：' + (data.error || '未知错误'));
-            }
-        } catch (e) {
-            alert('上传失败：网络错误');
+            strip.append(list);
         }
-        isUploading = false;
-        this.value = '';
-    };
+    }
+    const busy = Boolean(queueState.active) || queueState.locked;
+    $('thinking-status').textContent = roomResolved ? '本话已结案' : queueState.locked ? '正在裁定结案陈述' : busy ? '正在裁定问题' : '等待调查问题';
+    $('send-btn').disabled = queueState.locked || roomResolved;
+    $('user-input').disabled = queueState.locked || roomResolved;
+    $('restore-story-btn').disabled = queueState.locked || roomResolved;
 }
 
-// 获取题库列表并渲染切换下拉框
-async function fetchStoryList() {
-    if (!roomCode || !isOwner) return;
-    try {
-        const res = await fetch('/api/get_current_story', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({code: roomCode})
-        });
-        // 题库数量通过上传后返回的count，前端需维护
-        // 这里简化为每次上传/切换后刷新页面即可
-    } catch (e) {}
+function renderMembers(users) {
+    const list = $('user-list');
+    list.replaceChildren();
+    $('member-count').textContent = String(users.length);
+    users.forEach((user) => {
+        const row = document.createElement('div');
+        row.className = 'member-row';
+        const chip = document.createElement('span');
+        chip.className = 'member-chip';
+        chip.textContent = user.slice(0, 1).toUpperCase();
+        const name = document.createElement('span');
+        name.textContent = user === roomOwner ? `${user} / 房主` : user;
+        row.append(chip, name);
+        list.append(row);
+    });
 }
 
-// 切换题目
-async function setStoryIndex(idx) {
-    if (!roomCode || !isOwner) return;
-    try {
-        const res = await fetch('/api/set_story', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({code: roomCode, nickname, index: idx})
-        });
-        const data = await res.json();
-        if (data.success) {
-            await fetchCurrentStory();
-            saveSession();
-        } else {
-            alert(data.error || '切换失败');
+function renderChat(options = {}) {
+    const box = $('chat-box-chat');
+    const state = followState.chat;
+    const oldScrollTop = box.scrollTop;
+    const shouldFollow = Boolean(options.forceLatest) || !state.initialized || isNearBottom(box);
+    box.replaceChildren();
+    chatMessages.forEach((message) => {
+        const item = document.createElement('div');
+        item.className = `room-chat-message${message.nickname === nickname ? ' self' : ''}${message.system ? ' system' : ''}`;
+        const sender = document.createElement('b');
+        sender.textContent = message.nickname || '系统';
+        const content = document.createElement('span');
+        content.textContent = message.content;
+        item.append(sender, content);
+        box.append(item);
+    });
+    if (options.resetNotice) state.unseen = 0;
+    if (shouldFollow) {
+        box.scrollTop = box.scrollHeight;
+        state.unseen = 0;
+    } else {
+        box.scrollTop = oldScrollTop;
+        state.unseen += Number(options.newItems || 0);
+    }
+    state.initialized = true;
+    updateJumpIndicator('chat');
+}
+
+function appendChat(message) {
+    if (message.id && chatMessages.some((item) => item.id === message.id)) return;
+    chatMessages.push(message);
+    renderChat({newItems: 1});
+    if (!message.system && message.nickname !== nickname) {
+        if (!isDiscussionVisible()) {
+            chatUnread += 1;
+            updateChatUnread();
         }
-    } catch (e) {
-        alert('切换失败');
+        markUnread(`${message.nickname} 发来了讨论消息`);
     }
 }
 
-// 获取当前故事信息
+function isDiscussionVisible() {
+    const panel = document.querySelector('.discussion-sheet');
+    if (window.matchMedia('(max-width: 900px)').matches) return panel.classList.contains('mobile-active');
+    return true;
+}
+
+function updateChatUnread() {
+    $('chat-unread').textContent = chatUnread ? String(chatUnread) : '';
+    $('mobile-chat-unread').hidden = !chatUnread;
+    $('mobile-chat-unread').textContent = chatUnread > 9 ? '9+' : String(chatUnread);
+}
+
+function activateRoomPanel(panelName) {
+    document.querySelectorAll('[data-mobile-panel]').forEach((panel) => {
+        panel.classList.toggle('mobile-active', panel.dataset.mobilePanel === panelName);
+    });
+    document.querySelectorAll('[data-room-panel]').forEach((button) => {
+        const active = button.dataset.roomPanel === panelName;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-current', active ? 'page' : 'false');
+    });
+    if (panelName === 'chat') {
+        chatUnread = 0;
+        updateChatUnread();
+    }
+}
+
+function renderStory(story) {
+    const target = $('current-story');
+    target.replaceChildren();
+    if (!story) {
+        target.textContent = '房主尚未载入案件。';
+        $('chapter-title').textContent = '等待案件';
+        return;
+    }
+    $('chapter-title').textContent = story.name || '本话案件';
+    const surface = document.createElement('p');
+    surface.textContent = story.surface || '暂无汤面';
+    target.append(surface);
+    if (story.answer) {
+        const answer = document.createElement('div');
+        answer.className = 'story-answer';
+        const label = document.createElement('b');
+        label.textContent = '汤底';
+        const text = document.createElement('p');
+        text.textContent = story.answer;
+        answer.append(label, text);
+        target.append(answer);
+    }
+}
+
+function closeDialogIfOpen(id) {
+    const dialog = $(id);
+    if (dialog?.open) dialog.close();
+}
+
+function applyCaseReset(data = {}) {
+    if (!data.reset) return false;
+    const nextCaseId = String(data.case_id || '').trim();
+    if (nextCaseId) adoptCaseId(nextCaseId);
+    if (nextCaseId && lastResetCaseId === nextCaseId) {
+        if (data.chat_marker) appendChat(data.chat_marker);
+        return false;
+    }
+    lastResetCaseId = nextCaseId || `legacy-${Date.now()}`;
+    messages = [];
+    personalClues = [];
+    roomResolved = false;
+    editingClueIndex = -1;
+    queueState = {active: null, pending: [], locked: false};
+    $('user-input').value = '';
+    $('restore-input').value = '';
+    $('toast-region').replaceChildren();
+    closeDialogIfOpen('restore-modal');
+    closeDialogIfOpen('resolution-dialog');
+    closeDialogIfOpen('clue-edit-modal');
+    if (storyKey) localStorage.removeItem(noteStorageKey());
+    renderClues();
+    followState.ruling.initialized = false;
+    renderComic({forceLatest: true, resetNotice: true});
+    renderQueue(queueState);
+    chatUnread = 0;
+    followState.chat.unseen = 0;
+    updateJumpIndicator('chat');
+    updateChatUnread();
+    clearTabUnread();
+    if (data.chat_marker) appendChat(data.chat_marker);
+    return true;
+}
+
 async function fetchCurrentStory() {
     if (!roomCode) return;
     try {
-        const res = await fetch('/api/get_current_story', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({code: roomCode})
-        });
-        const data = await res.json();
-        if (data.surface !== undefined) {
-            renderStory({surface: data.surface, victory_condition: data.victory_condition, answer: data.answer});
-        } else {
+        const response = await fetch('/api/get_current_story', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({code: roomCode})});
+        const data = await response.json();
+        if (!response.ok) {
             renderStory(null);
+            return;
         }
-    } catch (e) {
-        renderStory(null);
+        adoptCaseId(data.case_id || data.surface || 'no-story');
+        renderStory(data);
+        loadPersonalClues();
+        rebuildPersonalCluesIfNew();
+    } catch (_) {
+        toast('案件档案加载失败', 'error');
     }
 }
 
-// 页面初始化，插入题目上传和切换控件
-(function(){
-    const chatPage = document.getElementById('page-chat');
-    const storyOps = document.createElement('div');
-    storyOps.id = 'story-ops';
-    storyOps.style = 'margin-bottom:12px;display:none;text-align:center;';
-    chatPage.insertBefore(storyOps, chatPage.firstChild);
-    // 当前题目展示区
-    const storyDiv = document.createElement('div');
-    storyDiv.id = 'current-story';
-    storyDiv.style = 'background:#f1f5f9;border-radius:10px;padding:12px 10px;margin-bottom:12px;min-height:48px;';
-    chatPage.insertBefore(storyDiv, storyOps.nextSibling);
-})();
-
-// 保持刷新后页面还在群聊页
 function saveSession() {
-    if (roomCode && nickname) {
-        localStorage.setItem('haigui_room', JSON.stringify({roomCode, nickname, isOwner}));
-    }
-}
-function loadSession() {
-    const data = localStorage.getItem('haigui_room');
-    if (data) {
-        try {
-            const obj = JSON.parse(data);
-            roomCode = obj.roomCode;
-            nickname = obj.nickname;
-            isOwner = obj.isOwner;
-            enterChat();
-        } catch (e) {}
-    }
+    localStorage.setItem('turtle-soup:room', JSON.stringify({roomCode, nickname}));
 }
 
-// 页面加载时自动恢复
-window.addEventListener('DOMContentLoaded', loadSession);
-
-// 默认显示首页
-showPage('home');
-
-let leaveRoomBtn;
-leaveRoomBtn = document.querySelector('button[onclick="leaveRoom()"]');
-if (leaveRoomBtn) {
-    leaveRoomBtn.onclick = function() { leaveRoom(); };
+function clearSession() {
+    localStorage.removeItem('turtle-soup:room');
 }
 
-// 公告渲染
-(async function renderAnnouncements(){
-    try {
-        const resp = await fetch('/api/get_announcements');
-        const data = await resp.json();
-        const content = (data && data.content) ? data.content : '';
-        if (content) {
-            const banner = document.getElementById('announcement-banner');
-            const text = document.getElementById('announcement-text');
-            if (banner && text) {
-                text.textContent = content;
-                banner.style.display = '';
-            }
-        }
-    } catch (e) {}
-})();
+function closeSocket() {
+    if (heartbeatTimer) window.clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+    if (socket) socket.disconnect();
+    socket = null;
+}
 
-(async function initCreateOptions(){
-    try {
-        const resp = await fetch('/api/get_options');
-        const data = await resp.json();
-        const opt = data.options || {models:[], base_urls:[], base_urls_masked:[]};
-
-        const modelEl = document.getElementById('create-model-select');
-        if (modelEl) {
-            modelEl.innerHTML = '<option value="">请选择模型</option>';
-            (opt.models || []).forEach(v => {
-                const o = document.createElement('option');
-                o.value = v;
-                o.textContent = v;
-                modelEl.appendChild(o);
-            });
-            if (opt.models && opt.models.length) modelEl.value = opt.models[0];
-        }
-
-        if (!window._optionsStored) {
-            window._optionsStored = {models: opt.models || [], base_urls: opt.base_urls || []};
-        }
-    } catch (e) {}
-})();
-
-let currentOnlineUsers = [];
-function renderOnlineUsers(users) {
-    currentOnlineUsers = users;
-    const userList = document.getElementById('user-list');
-    userList.innerHTML = '';
-    users.forEach(function(u) {
-        const div = document.createElement('div');
-        div.style.cssText = 'display:flex;align-items:center;padding:6px 16px 6px 12px;margin-bottom:2px;border-radius:8px;transition:background 0.2s;cursor:pointer;';
-        if (u === nickname) {
-            div.style.background = '#dbeafe';
-        } else {
-            div.onmouseover = function() { div.style.background = '#e0e7ff'; };
-            div.onmouseout = function() { div.style.background = ''; };
-        }
-        const avatar = document.createElement('div');
-        avatar.textContent = u[0].toUpperCase();
-        avatar.style.cssText = 'width:32px;height:32px;background:#3b82f6;color:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:18px;margin-right:10px;box-shadow:0 2px 8px 0 rgba(59,130,246,0.08);';
-        div.appendChild(avatar);
-        const nameSpan = document.createElement('span');
-        nameSpan.textContent = u;
-        nameSpan.style.cssText = 'font-size:15px;font-weight:500;color:#334155;';
-        div.appendChild(nameSpan);
-        const tag = document.createElement('span');
-        tag.style.cssText = 'margin-left:10px;padding:2px 8px;border-radius:8px;font-size:12px;font-weight:bold;';
-        if (u === window.roomOwner) {
-            tag.textContent = '房主';
-            tag.style.background = '#fef3c7';
-            tag.style.color = '#b45309';
-        } else {
-            tag.textContent = '成员';
-            tag.style.background = '#e0e7ff';
-            tag.style.color = '#2563eb';
-        }
-        div.appendChild(tag);
-        userList.appendChild(div);
+function enterRoom(room = {}) {
+    roomOwner = room.owner || '';
+    isOwner = roomOwner === nickname;
+    roomResolved = false;
+    messages = [];
+    chatMessages = [];
+    personalClues = [];
+    storyKey = '';
+    lastResetCaseId = '';
+    chatUnread = 0;
+    followState.ruling = {initialized: false, unseen: 0};
+    followState.chat = {initialized: false, unseen: 0};
+    $('invite-code').textContent = roomCode;
+    $('owner-controls').hidden = !isOwner;
+    $('reveal-answer-btn').hidden = !isOwner;
+    renderComic({forceLatest: true, resetNotice: true});
+    renderChat({forceLatest: true, resetNotice: true});
+    renderClues();
+    renderMembers([]);
+    updateChatUnread();
+    renderQueue({active: null, pending: [], locked: false});
+    activateRoomPanel('ruling');
+    showPage('room');
+    saveSession();
+    fetchCurrentStory();
+    closeSocket();
+    // Werkzeug's development server can fail the WebSocket handshake on
+    // Python 3.12. Long polling keeps every Socket.IO event available and
+    // avoids a noisy 500 response during local development.
+    socket = io({transports: ['polling'], upgrade: false});
+    socket.on('connect', () => socket.emit('join', {code: roomCode, nickname}));
+    socket.on('initial_state', (data) => {
+        roomOwner = data.owner || roomOwner;
+        isOwner = roomOwner === nickname;
+        $('owner-controls').hidden = !isOwner;
+        $('reveal-answer-btn').hidden = !isOwner;
+        adoptCaseId(data.case_id);
+        messages = data.messages || [];
+        chatMessages = data.chat_messages || [];
+        roomResolved = Boolean(data.passed);
+        renderComic({forceLatest: true, resetNotice: true});
+        renderChat({forceLatest: true, resetNotice: true});
+        renderQueue(data.queue);
+        fetchCurrentStory();
     });
+    socket.on('user_message', appendComicMessage);
+    socket.on('ai_reply', appendComicMessage);
+    socket.on('question_queue_update', renderQueue);
+    socket.on('online_users_update', (data) => renderMembers(data.users || []));
+    socket.on('chat_message', appendChat);
+    socket.on('resolution_started', (data) => toast(`${data.nickname} 正在提交结案陈述`, 'info'));
+    socket.on('resolution_result', (data) => {
+        appendComicMessage({role: 'verdict', content: data.verdict, nickname: 'AI 主持人'});
+        if (data.passed) {
+            roomResolved = true;
+            $('resolution-copy').textContent = '主持人确认了核心因果链。汤底已经归档到本话。';
+            $('resolution-dialog').showModal();
+            markUnread('本话已结案', 'success');
+        } else {
+            toast('这份还原还没有覆盖全部关键点。', 'error');
+        }
+    });
+    socket.on('room_resolved', () => { roomResolved = true; fetchCurrentStory(); });
+    socket.on('story_update', (data) => {
+        applyCaseReset(data || {});
+        fetchCurrentStory();
+    });
+    socket.on('room_closed', (data) => { toast(data.message || '房间已关闭', 'error'); leaveRoom(); });
+    socket.on('error', (data) => toast(data.message || '连接发生错误', 'error'));
+    socket.on('disconnect', () => { if (roomCode) $('thinking-status').textContent = '连接已断开'; });
+    heartbeatTimer = window.setInterval(() => { if (socket && socket.connected) socket.emit('heartbeat'); }, 25000);
 }
 
-// 发送无AI群聊消息 - 通过 WebSocket
-const chatSendBtn = document.getElementById('chat-send-btn');
-chatSendBtn.onclick = async function() {
-    const input = document.getElementById('chat-input');
-    const content = input.value.trim();
-    if (!content) return;
-    if (!socket || !socket.connected) { uiToast('连接已断开', 'error'); return; }
-    chatSendBtn.disabled = true;
-    input.disabled = true;
-    socket.emit('send_chat_message', {content: content});
+function leaveRoom() {
+    closeSocket();
+    clearSession();
+    roomCode = '';
+    nickname = '';
+    showPage('home');
+}
+
+async function createRoom(event) {
+    event.preventDefault();
+    const useDefault = document.querySelector('input[name="api-mode"]:checked').value === 'default';
+    const payload = {
+        nickname: $('create-nickname').value.trim(),
+        use_default: useDefault,
+        model: useDefault ? $('create-model-select').value : $('create-model').value.trim(),
+        base_url: $('create-base-url').value.trim(),
+        api_key: $('create-api-key').value.trim(),
+    };
+    $('create-error').textContent = '';
+    try {
+        const response = await fetch('/api/create_room', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || '创建失败');
+        roomCode = data.code;
+        nickname = payload.nickname;
+        enterRoom(data.room);
+    } catch (error) {
+        $('create-error').textContent = error.message || '网络错误';
+    }
+}
+
+async function joinRoom(event) {
+    event.preventDefault();
+    const payload = {nickname: $('join-nickname').value.trim(), code: $('join-code').value.trim().toUpperCase()};
+    $('join-error').textContent = '';
+    try {
+        const response = await fetch('/api/join_room', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || '加入失败');
+        roomCode = payload.code;
+        nickname = payload.nickname;
+        enterRoom(data.room);
+    } catch (error) {
+        $('join-error').textContent = error.message || '网络错误';
+    }
+}
+
+function sendQuestion(event) {
+    event.preventDefault();
+    const content = $('user-input').value.trim();
+    if (!content || !socket || !socket.connected) return toast('主持人连接尚未建立', 'error');
+    socket.emit('enqueue_ai_question', {content});
+    $('user-input').value = '';
+}
+
+function sendRoomChat(event) {
+    event.preventDefault();
+    const content = $('chat-input').value.trim();
+    if (!content || !socket || !socket.connected) return;
+    socket.emit('send_chat_message', {content});
+    $('chat-input').value = '';
+}
+
+function openRestore() {
+    if (!socket || !socket.connected || roomResolved) return;
+    $('restore-input').value = '';
+    $('restore-modal').showModal();
+    $('restore-input').focus();
+}
+
+function submitRestore(event) {
+    event.preventDefault();
+    const content = $('restore-input').value.trim();
+    if (!content || !socket || !socket.connected) return;
+    socket.emit('restore_story', {content});
+    $('restore-modal').close();
+}
+
+async function getPlazaStories() {
+    const response = await fetch('/api/get_plaza_stories');
+    const data = await response.json();
+    return data.stories || data || [];
+}
+
+async function openPlaza() {
+    try {
+        const stories = await getPlazaStories();
+        const select = $('plaza-story-select');
+        select.replaceChildren();
+        stories.forEach((story) => {
+            const option = document.createElement('option');
+            option.value = story.filename;
+            option.textContent = `${story.id || ''} ${story.name || '未命名案件'}`.trim();
+            select.append(option);
+        });
+        if (!stories.length) toast('故事广场暂时没有可载入的案件', 'info');
+        $('plaza-modal').showModal();
+    } catch (_) {
+        toast('故事广场加载失败', 'error');
+    }
+}
+
+async function loadPlazaStory(event) {
+    event.preventDefault();
+    const filename = $('plaza-story-select').value;
+    if (!filename) return;
+    const confirmed = await confirmAction(
+        '开启新题后，上一题的提问、AI 裁定、结案记录和个人笔记都会永久清除；房间群聊会保留。',
+        '开启新题',
+        '清除并开启'
+    );
+    if (!confirmed) return;
+    $('plaza-select-result').textContent = '';
+    try {
+        const response = await fetch('/api/load_story_from_plaza', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({code: roomCode, filename})});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || '载入失败');
+        $('plaza-modal').close();
+        applyCaseReset(data);
+        fetchCurrentStory();
+        toast('新案件已载入', 'success');
+    } catch (error) {
+        $('plaza-select-result').textContent = error.message || '载入失败';
+    }
+}
+
+async function uploadStory(event) {
+    const input = event.target;
+    const file = input.files && input.files[0];
+    if (!file) return;
+    const confirmed = await confirmAction(
+        '上传并开启新题后，上一题的提问、AI 裁定、结案记录和个人笔记都会永久清除；房间群聊会保留。',
+        '上传新题',
+        '清除并上传'
+    );
+    if (!confirmed) {
+        input.value = '';
+        return;
+    }
+    const form = new FormData();
+    form.append('file', file);
+    form.append('code', roomCode);
+    try {
+        const response = await fetch('/api/upload_story', {method: 'POST', body: form});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || '上传失败');
+        applyCaseReset(data);
+        fetchCurrentStory();
+        toast('题目已载入本话', 'success');
+    } catch (error) {
+        toast(error.message || '上传失败', 'error');
+    }
     input.value = '';
-    chatSendBtn.disabled = false;
-    input.disabled = false;
-    input.focus();
-};
-document.getElementById('chat-input').addEventListener('keydown', function(e) {
-    if (e.key === 'Enter') {
-        chatSendBtn.click();
-    }
-});
+}
 
-// 聊天输入框支持多行
-const userInput = document.getElementById('user-input');
-if (userInput) {
-    userInput.setAttribute('rows', '1');
-    userInput.setAttribute('style', 'resize:vertical;min-height:40px;max-height:120px;');
-    userInput.addEventListener('input', function() {
-        this.style.height = 'auto';
-        this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+async function revealAnswer() {
+    const confirmed = await confirmAction('汤底将立即向房间内所有调查员公开，且无法重新隐藏。', '揭晓汤底', '确认揭晓');
+    if (!confirmed) return;
+    try {
+        const response = await fetch('/api/reveal_answer', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({code: roomCode})});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || '揭晓失败');
+        fetchCurrentStory();
+    } catch (error) { toast(error.message || '揭晓失败', 'error'); }
+}
+
+async function deleteRoom() {
+    const confirmed = await confirmAction('关闭后，所有调查员都会离开本案件室，当前房间记录也会被清除。', '关闭案件室', '确认关闭');
+    if (!confirmed) return;
+    try {
+        const response = await fetch('/api/delete_room', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({code: roomCode})});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || '关闭失败');
+        leaveRoom();
+    } catch (error) { toast(error.message || '关闭失败', 'error'); }
+}
+
+async function copyInvite() {
+    try {
+        await navigator.clipboard.writeText(roomCode);
+        toast('邀请码已复制', 'success');
+    } catch (_) { toast(`邀请码：${roomCode}`, 'info'); }
+}
+
+async function initOptions() {
+    try {
+        const response = await fetch('/api/get_options');
+        const data = await response.json();
+        const select = $('create-model-select');
+        (data.options?.models || []).forEach((model) => {
+            const option = document.createElement('option');
+            option.value = model;
+            option.textContent = model;
+            select.append(option);
+        });
+    } catch (_) { /* Custom API mode remains available. */ }
+}
+
+async function initAnnouncements() {
+    try {
+        const response = await fetch('/api/get_announcements');
+        const data = await response.json();
+        if (data.content) {
+            $('announcement-text').textContent = data.content;
+            $('announcement-banner').hidden = false;
+        }
+    } catch (_) { /* Announcement is optional. */ }
+}
+
+function toggleApiMode() {
+    const useDefault = document.querySelector('input[name="api-mode"]:checked').value === 'default';
+    $('api-default-group').hidden = !useDefault;
+    $('api-custom-group').hidden = useDefault;
+    $('create-model-select').required = useDefault;
+    $('create-base-url').required = !useDefault;
+    $('create-api-key').required = !useDefault;
+    $('create-model').required = !useDefault;
+}
+
+function resumeSession() {
+    try {
+        const saved = JSON.parse(localStorage.getItem('turtle-soup:room') || 'null');
+        if (saved?.roomCode && saved?.nickname) {
+            roomCode = saved.roomCode;
+            nickname = saved.nickname;
+            enterRoom({});
+        }
+    } catch (_) { clearSession(); }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('[data-page]').forEach((button) => button.addEventListener('click', () => showPage(button.dataset.page)));
+    $('create-form').addEventListener('submit', createRoom);
+    $('join-form').addEventListener('submit', joinRoom);
+    document.querySelectorAll('input[name="api-mode"]').forEach((input) => input.addEventListener('change', toggleApiMode));
+    $('question-form').addEventListener('submit', sendQuestion);
+    $('user-input').addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+            event.preventDefault();
+            $('question-form').requestSubmit();
+        }
     });
-}
-
-// 弹窗函数
-function showPopup(msg) {
-    let popup = document.createElement('div');
-    popup.style.position = 'fixed';
-    popup.style.left = '50%';
-    popup.style.top = '30%';
-    popup.style.transform = 'translate(-50%, -50%)';
-    popup.style.background = 'rgba(255,255,255,0.98)';
-    popup.style.fontWeight = 'bold';
-    popup.style.fontSize = '2.2rem';
-    popup.style.padding = '36px 60px 32px 60px';
-    popup.style.borderRadius = '22px';
-    popup.style.boxShadow = '0 12px 40px 0 rgba(31,38,135,0.18)';
-    popup.style.zIndex = 9999;
-    popup.style.display = 'flex';
-    popup.style.flexDirection = 'column';
-    popup.style.alignItems = 'center';
-    // 彩色渐变字体
-    popup.style.backgroundClip = 'padding-box';
-    let text = document.createElement('div');
-    text.textContent = msg;
-    text.style.background = 'linear-gradient(90deg, #3b82f6 10%, #a21caf 90%)';
-    text.style.webkitBackgroundClip = 'text';
-    text.style.webkitTextFillColor = 'transparent';
-    text.style.backgroundClip = 'text';
-    text.style.textFillColor = 'transparent';
-    text.style.fontWeight = 'bold';
-    text.style.fontSize = '2.2rem';
-    text.style.textAlign = 'center';
-    popup.appendChild(text);
-    // 关闭按钮
-    let closeBtn = document.createElement('span');
-    closeBtn.textContent = '×';
-    closeBtn.style.position = 'absolute';
-    closeBtn.style.top = '12px';
-    closeBtn.style.right = '24px';
-    closeBtn.style.cursor = 'pointer';
-    closeBtn.style.fontSize = '2rem';
-    closeBtn.style.color = '#a21caf';
-    closeBtn.style.fontWeight = 'bold';
-    closeBtn.onclick = function() { popup.remove(); };
-    popup.appendChild(closeBtn);
-    document.body.appendChild(popup);
-}
-
-// 发送AI消息 - 通过 WebSocket
-let sendBtnOriginal = sendBtn.innerHTML;
-async function sendAIMessage(content) {
-    sendBtn.disabled = true;
-    sendBtn.innerHTML = '<span class="spinner" style="display:inline-block;width:22px;height:22px;border:3px solid #3b82f6;border-top:3px solid #fff;border-radius:50%;animation:spin 1s linear infinite;vertical-align:middle;"></span>';
-    socket.emit('send_ai_message', {content: content});
-    // 等待 AI 回复后恢复按钮（通过 ai_reply 事件触发）
-    var onReply = function() {
-        sendBtn.disabled = false;
-        sendBtn.innerHTML = sendBtnOriginal;
-        socket.off('ai_reply', onReply);
-        socket.off('error', onError);
-    };
-    var onError = function() {
-        sendBtn.disabled = false;
-        sendBtn.innerHTML = sendBtnOriginal;
-        socket.off('ai_reply', onReply);
-        socket.off('error', onError);
-    };
-    // 设置超时
-    var timeout = setTimeout(function() {
-        onReply();
-        uiToast('AI 响应超时，请重试', 'error');
-    }, 35000);
-    socket.once('ai_reply', function() { clearTimeout(timeout); onReply(); });
-    socket.once('error', function() { clearTimeout(timeout); onError(); });
-}
-// 加入转圈动画样式
-const style = document.createElement('style');
-style.innerHTML = `@keyframes spin { 0% { transform: rotate(0deg);} 100% {transform: rotate(360deg);} }`;
-document.head.appendChild(style); 
-}); 
+    $('room-chat-form').addEventListener('submit', sendRoomChat);
+    $('restore-story-btn').addEventListener('click', openRestore);
+    $('restore-form').addEventListener('submit', submitRestore);
+    $('close-restore-btn').addEventListener('click', () => $('restore-modal').close());
+    $('cancel-restore-btn').addEventListener('click', () => $('restore-modal').close());
+    $('close-resolution-btn').addEventListener('click', () => $('resolution-dialog').close());
+    $('copy-invite-btn').addEventListener('click', copyInvite);
+    $('leave-room-btn').addEventListener('click', leaveRoom);
+    $('open-plaza-btn').addEventListener('click', openPlaza);
+    $('plaza-select-form').addEventListener('submit', loadPlazaStory);
+    $('close-plaza-btn').addEventListener('click', () => $('plaza-modal').close());
+    $('cancel-plaza-btn').addEventListener('click', () => $('plaza-modal').close());
+    $('upload-story-file').addEventListener('change', uploadStory);
+    $('jump-latest-btn').addEventListener('click', () => jumpToLatest('ruling'));
+    $('chat-jump-latest-btn').addEventListener('click', () => jumpToLatest('chat'));
+    $('comic-feed').addEventListener('scroll', () => {
+        if (isNearBottom($('comic-feed'))) clearFollowNotice('ruling');
+    }, {passive: true});
+    $('chat-box-chat').addEventListener('scroll', () => {
+        if (isNearBottom($('chat-box-chat'))) clearFollowNotice('chat');
+    }, {passive: true});
+    $('reveal-answer-btn').addEventListener('click', revealAnswer);
+    $('delete-room-btn').addEventListener('click', deleteRoom);
+    $('clear-clues-btn').addEventListener('click', async () => {
+        if (personalClues.length) {
+            const confirmed = await confirmAction('这些笔记只保存在当前浏览器。清空后无法恢复。', '清空推理笔记', '确认清空');
+            if (!confirmed) return;
+        }
+        personalClues = [];
+        savePersonalClues();
+        renderClues();
+    });
+    document.querySelectorAll('[data-room-panel]').forEach((button) => {
+        button.addEventListener('click', () => activateRoomPanel(button.dataset.roomPanel));
+    });
+    $('clue-edit-form').addEventListener('submit', submitClueEdit);
+    $('close-clue-edit-btn').addEventListener('click', closeClueEdit);
+    $('cancel-clue-edit-btn').addEventListener('click', closeClueEdit);
+    $('clue-edit-modal').addEventListener('cancel', () => { editingClueIndex = -1; });
+    $('confirm-form').addEventListener('submit', (event) => { event.preventDefault(); settleConfirm(true); });
+    $('confirm-cancel-btn').addEventListener('click', () => settleConfirm(false));
+    $('confirm-dialog').addEventListener('cancel', (event) => { event.preventDefault(); settleConfirm(false); });
+    window.addEventListener('focus', clearTabUnread);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) clearTabUnread();
+    });
+    $('dismiss-announcement').addEventListener('click', () => { $('announcement-banner').hidden = true; });
+    toggleApiMode();
+    initOptions();
+    initAnnouncements();
+    resumeSession();
+});

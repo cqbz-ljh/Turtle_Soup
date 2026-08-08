@@ -1,0 +1,17 @@
+# 敏感配置与本地密钥
+config.json
+.env
+
+# Python 缓存与虚拟环境
+__pycache__/
+*.py[cod]
+.venv/
+
+# 运行时数据（题库文件由管理员在服务器上维护，不入库）
+upload/json/release/
+upload/json/norelease/
+
+# 测试与工具产物
+.pytest_cache/
+.coverage
+*.bundle

@@ -2,385 +2,178 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>管理员后台 - 海龟汤</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0b111d">
+    <title>管理控制台 - 海龟汤</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <script src="https://code.iconify.design/3/3.1.0/iconify.min.js"></script>
-    <style>
-        .admin-section {
-            margin-bottom: 2rem;
-        }
-        .stat-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 1rem;
-            margin-bottom: 2rem;
-        }
-        .stat-card {
-            background: white;
-            padding: 1.5rem;
-            border-radius: var(--radius-md);
-            box-shadow: var(--shadow-sm);
-            display: flex;
-            align-items: center;
-            gap: 1rem;
-        }
-        .stat-icon {
-            font-size: 2rem;
-            color: var(--color-primary);
-            background: rgba(5, 150, 105, 0.1);
-            padding: 0.75rem;
-            border-radius: var(--radius-sm);
-        }
-        textarea.code-editor {
-            font-family: 'SF Mono', 'Monaco', 'Inconsolata', monospace;
-            font-size: 0.9rem;
-            line-height: 1.4;
-        }
-    </style>
 </head>
 <body>
-    <div class="container" style="max-width: 1200px;">
-        <header>
-            <div class="logo">
-                <span class="iconify" data-icon="lucide:shield-check" style="color: var(--color-primary);"></span>
+    <div class="container">
+        <header class="site-header">
+            <a class="brand" href="/admin" aria-label="管理控制台">
+                <span class="brand-mark" aria-hidden="true">管</span>
                 <span>管理控制台</span>
-            </div>
-            <nav>
-                <a href="/" class="btn btn-secondary">
-                    <span class="iconify" data-icon="lucide:log-out"></span> 退出后台
+            </a>
+            <nav class="site-nav" aria-label="后台导航">
+                <a class="nav-link" href="/story_plaza">案件档案库</a>
+                <a class="icon-link" href="/" title="返回前台" aria-label="返回前台">
+                    <span class="iconify" data-icon="lucide:log-out"></span>
                 </a>
             </nav>
         </header>
 
-        <!-- Stats Overview -->
-        <div class="stat-grid">
-            <div class="stat-card">
-                <div class="stat-icon"><span class="iconify" data-icon="lucide:home"></span></div>
+        <main class="admin-page">
+            <header class="page-heading">
                 <div>
-                    <div style="font-size: 0.9rem; color: var(--color-text-secondary);">活跃房间</div>
-                    <div style="font-size: 1.5rem; font-weight: 700;">{{ rooms|length }}</div>
+                    <span class="issue-no">SYSTEM OVERVIEW</span>
+                    <h1>运行与馆藏管理</h1>
                 </div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-icon"><span class="iconify" data-icon="lucide:book-open"></span></div>
-                <div>
-                    <div style="font-size: 0.9rem; color: var(--color-text-secondary);">故事库</div>
-                    <div style="font-size: 1.5rem; font-weight: 700;" id="total-stories-count">-</div>
-                </div>
-            </div>
-        </div>
+            </header>
 
-        <div class="card admin-section">
-            <h3><span class="iconify" data-icon="lucide:monitor"></span> 房间管理</h3>
-            <div style="overflow-x: auto;">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>房间码</th>
-                            <th>房主</th>
-                            <th>成员</th>
-                            <th>操作</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for room in rooms %}
-                        <tr>
-                            <td><span style="font-family: monospace; font-weight: 700; background: #f3f4f6; padding: 2px 6px; border-radius: 4px;">{{ room.code }}</span></td>
-                            <td>{{ room.owner }}</td>
-                            <td>{{ room.members|join(', ') }}</td>
-                            <td>
-                                <button class="btn btn-danger" style="padding: 0.4rem 0.8rem; font-size: 0.9rem;" onclick="deleteRoom('{{ room.code }}')">
-                                    <span class="iconify" data-icon="lucide:trash-2"></span> 强制关闭
-                                </button>
-                            </td>
-                        </tr>
-                        {% else %}
-                        <tr>
-                            <td colspan="4" style="text-align: center; color: var(--color-text-secondary); padding: 2rem;">
-                                暂无活跃房间
-                            </td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </div>
+            <section class="stat-grid" aria-label="统计概览">
+                <article class="stat-card">
+                    <div class="stat-icon"><span class="iconify" data-icon="lucide:door-open"></span></div>
+                    <div><div class="stat-label">活跃房间</div><div class="stat-value">{{ rooms|length }}</div></div>
+                </article>
+                <article class="stat-card">
+                    <div class="stat-icon"><span class="iconify" data-icon="lucide:library"></span></div>
+                    <div><div class="stat-label">公开案件</div><div id="total-stories-count" class="stat-value">-</div></div>
+                </article>
+            </section>
 
-        <div class="card admin-section">
-            <h3><span class="iconify" data-icon="lucide:library"></span> 故事管理</h3>
-            
-            <div style="display: flex; gap: 1rem; margin-bottom: 1rem;">
-                <div style="position: relative; flex: 1;">
-                    <span class="iconify" data-icon="lucide:search" style="position: absolute; left: 12px; top: 12px; color: #9ca3af;"></span>
-                    <input type="text" id="released-search" placeholder="搜索名称、ID..." style="padding-left: 36px;">
+            <section class="card admin-section">
+                <div class="admin-section-heading">
+                    <div><span class="issue-no">LIVE ROOMS</span><h2><span class="iconify" data-icon="lucide:monitor-dot"></span> 房间管理</h2></div>
                 </div>
-                <button class="btn btn-secondary" id="released-refresh">
-                    <span class="iconify" data-icon="lucide:refresh-cw"></span> 刷新
-                </button>
-            </div>
+                <div class="table-scroll">
+                    <table>
+                        <thead>
+                            <tr><th>房间码</th><th>房主</th><th>成员</th><th>操作</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for room in rooms %}
+                            <tr>
+                                <td><code class="table-code">{{ room.code }}</code></td>
+                                <td>{{ room.owner }}</td>
+                                <td class="member-cell">{{ room.members|join(', ') }}</td>
+                                <td>
+                                    <button class="btn-danger compact-button room-delete-button" type="button" data-room-code="{{ room.code }}">
+                                        <span class="iconify" data-icon="lucide:trash-2"></span>
+                                        强制关闭
+                                    </button>
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr><td class="table-empty" colspan="4">暂无活跃房间</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
 
-            <div style="max-height: 400px; overflow-y: auto; border: 1px solid #e5e7eb; border-radius: var(--radius-sm);">
-                <table id="released-stories-table" style="margin: 0;">
-                    <thead>
-                        <tr>
-                            <th style="position: sticky; top: 0; z-index: 10;">故事名称</th>
-                            <th style="position: sticky; top: 0; z-index: 10;">ID</th>
-                            <th style="position: sticky; top: 0; z-index: 10;">文件名</th>
-                            <th style="position: sticky; top: 0; z-index: 10;">操作</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <!-- Populated by JS -->
-                    </tbody>
-                </table>
-            </div>
-        </div>
+            <section class="card admin-section">
+                <div class="admin-section-heading">
+                    <div><span class="issue-no">RELEASED CASES</span><h2><span class="iconify" data-icon="lucide:archive"></span> 故事管理</h2></div>
+                </div>
+                <div class="admin-toolbar">
+                    <div class="input-with-icon">
+                        <span class="iconify" data-icon="lucide:search"></span>
+                        <label class="sr-only" for="released-search">搜索故事</label>
+                        <input id="released-search" type="search" placeholder="搜索名称、ID 或文件名">
+                    </div>
+                    <button id="released-refresh" class="utility-button" type="button">
+                        <span class="iconify" data-icon="lucide:refresh-cw"></span>
+                        刷新
+                    </button>
+                </div>
+                <div class="admin-table-wrap">
+                    <table id="released-stories-table">
+                        <thead><tr><th>故事名称</th><th>ID</th><th>文件名</th><th>操作</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
 
-        <div class="card admin-section">
-            <h3><span class="iconify" data-icon="lucide:settings"></span> 全局配置</h3>
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.5rem;">
-                <div class="form-group">
-                    <label>模型列表 (每行一个)</label>
-                    <textarea id="opt-models" rows="6" class="code-editor" placeholder="gpt-4o..."></textarea>
+            <section class="card admin-section">
+                <div class="admin-section-heading">
+                    <div><span class="issue-no">AI HOST SETTINGS</span><h2><span class="iconify" data-icon="lucide:sliders-horizontal"></span> 全局配置</h2></div>
                 </div>
-                <div class="form-group">
-                    <label>代理地址 (每行一个)</label>
-                    <textarea id="opt-base-urls" rows="6" class="code-editor" placeholder="https://..."></textarea>
-                </div>
-                <div class="form-group">
-                    <label>API Keys (每行一个, 可选)</label>
-                    <div style="position: relative;">
-                        <textarea id="opt-api-keys" rows="6" class="code-editor" placeholder="sk-..." style="font-family: monospace; -webkit-text-security: disc;"></textarea>
-                        <button id="toggle-api-keys" type="button" style="position: absolute; top: 4px; right: 4px; padding: 4px 10px; font-size: 0.8rem; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; cursor: pointer;" onclick="toggleApiKeysVisibility()">显示</button>
+                <div class="config-grid">
+                    <div class="form-group">
+                        <label for="opt-models">模型列表 <small>每行一个</small></label>
+                        <textarea id="opt-models" class="code-editor" rows="7" placeholder="gpt-4o"></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label for="opt-base-urls">代理地址 <small>每行一个</small></label>
+                        <textarea id="opt-base-urls" class="code-editor" rows="7" placeholder="https://api.example.com/v1"></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label for="opt-api-keys">API Keys <small>每行一个</small></label>
+                        <div class="secret-field">
+                            <textarea id="opt-api-keys" class="code-editor masked-secret" rows="7" placeholder="sk-..."></textarea>
+                            <button id="toggle-api-keys" class="utility-button secret-toggle" type="button">显示</button>
+                        </div>
                     </div>
                 </div>
-            </div>
-            <button class="btn" onclick="saveOptions()">
-                <span class="iconify" data-icon="lucide:save"></span> 保存配置
-            </button>
-            <span id="opt-result" style="margin-left: 1rem; color: var(--color-text-secondary);"></span>
-        </div>
+                <div class="admin-save-row">
+                    <button id="save-options-btn" class="btn" type="button">
+                        <span class="iconify" data-icon="lucide:save"></span>
+                        保存配置
+                    </button>
+                    <span id="opt-result" class="inline-result" role="status"></span>
+                </div>
+            </section>
 
-        <div class="card admin-section">
-            <h3><span class="iconify" data-icon="lucide:megaphone"></span> 系统公告</h3>
-            <div class="form-group">
-                <textarea id="ann-content" rows="4" placeholder="输入首页公告内容..."></textarea>
-            </div>
-            <button class="btn" onclick="saveAnnouncements()">
-                <span class="iconify" data-icon="lucide:save"></span> 发布公告
-            </button>
-            <span id="ann-result" style="margin-left: 1rem; color: var(--color-text-secondary);"></span>
-        </div>
-        
-        <div style="text-align: center; padding: 2rem 0; color: #9ca3af; font-size: 0.9rem;">
-            <a href="https://github.com/mumuhaha487/Turtle_Soup" target="_blank" style="color: inherit; text-decoration: none;">Turtle_Soup</a> 由 mumuhaha 构建 | <a href="https://beian.miit.gov.cn/" target="_blank" style="color: inherit; text-decoration: none;">赣ICP备2024038464号</a>
-        </div>
+            <section class="card admin-section">
+                <div class="admin-section-heading">
+                    <div><span class="issue-no">PLAZA PUBLISH</span><h2><span class="iconify" data-icon="lucide:key-round"></span> 广场发布口令</h2></div>
+                </div>
+                <p class="admin-hint">故事广场上传、在线创作与编辑故事时使用的统一口令。未设置时广场发布功能不可用。</p>
+                <div class="config-grid">
+                    <div class="form-group">
+                        <label for="plaza-password">发布口令 <small>至少 6 个字符</small></label>
+                        <div class="secret-field">
+                            <input id="plaza-password" type="password" class="code-editor" autocomplete="new-password" placeholder="设置新的发布口令">
+                            <button id="toggle-plaza-password" class="utility-button secret-toggle" type="button">显示</button>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="plaza-password-confirm">确认发布口令</label>
+                        <input id="plaza-password-confirm" type="password" class="code-editor" autocomplete="new-password" placeholder="再次输入发布口令">
+                    </div>
+                </div>
+                <div class="admin-save-row">
+                    <button id="save-plaza-password-btn" class="btn" type="button">
+                        <span class="iconify" data-icon="lucide:save"></span>
+                        保存发布口令
+                    </button>
+                    <span id="plaza-password-status" class="inline-result" role="status"></span>
+                    <span id="plaza-password-result" class="inline-result" role="status"></span>
+                </div>
+            </section>
+
+            <section class="card admin-section">
+                <div class="admin-section-heading">
+                    <div><span class="issue-no">PUBLIC NOTICE</span><h2><span class="iconify" data-icon="lucide:megaphone"></span> 系统公告</h2></div>
+                </div>
+                <div class="form-group">
+                    <label for="ann-content">首页公告内容</label>
+                    <textarea id="ann-content" rows="4" placeholder="留空则不显示公告"></textarea>
+                </div>
+                <div class="admin-save-row">
+                    <button id="save-announcements-btn" class="btn" type="button">
+                        <span class="iconify" data-icon="lucide:send"></span>
+                        发布公告
+                    </button>
+                    <span id="ann-result" class="inline-result" role="status"></span>
+                </div>
+            </section>
+        </main>
+
+        <footer>海龟汤由 TrueFalse 创建</footer>
     </div>
 
-    <script>
-        // --- Room Management ---
-        function deleteRoom(code) {
-            uiConfirm('确定要强制关闭该房间吗？玩家将被踢出。', '确认操作').then(ok => {
-                if (!ok) return;
-                fetch('/admin/delete_room', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-                    body: 'code=' + encodeURIComponent(code)
-                })
-                .then(r => r.json())
-                .then(data => {
-                    if (data.success) {
-                        location.reload();
-                    } else {
-                        uiAlert('操作失败：' + (data.error || '未知错误'), '错误');
-                    }
-                })
-                .catch(() => uiAlert('网络错误', '错误'));
-            });
-        }
-
-        // --- Story Management ---
-        let releasedCache = [];
-        async function loadReleasedStories() {
-            try {
-                const response = await fetch('/api/get_plaza_stories');
-                const data = await response.json();
-                releasedCache = data.stories || [];
-                document.getElementById('total-stories-count').textContent = releasedCache.length;
-                renderStories(releasedCache);
-            } catch (error) {
-                console.error('Failed to load stories:', error);
-            }
-        }
-
-        function renderStories(list) {
-            const tbody = document.querySelector('#released-stories-table tbody');
-            tbody.innerHTML = '';
-            
-            if (list.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:2rem;color:#9ca3af;">暂无数据</td></tr>`;
-                return;
-            }
-
-            list.forEach(story => {
-                const tr = document.createElement('tr');
-                tr.innerHTML = `
-                    <td>${story.name || '无名称'}</td>
-                    <td><span style="font-family:monospace;font-size:0.9em;color:#6b7280;">${story.id || ''}</span></td>
-                    <td style="font-family:monospace;font-size:0.8em;color:#6b7280;">${story.filename || ''}</td>
-                    <td>
-                        <button class="btn btn-danger" style="padding: 0.3rem 0.6rem; font-size: 0.8rem;" onclick="deleteReleased('${story.filename}')">
-                            <span class="iconify" data-icon="lucide:trash-2"></span> 删除
-                        </button>
-                    </td>
-                `;
-                tbody.appendChild(tr);
-            });
-        }
-
-        document.getElementById('released-search').addEventListener('input', (e) => {
-            const val = e.target.value.toLowerCase();
-            const filtered = releasedCache.filter(s => 
-                (s.name || '').toLowerCase().includes(val) || 
-                (s.id || '').toLowerCase().includes(val) ||
-                (s.filename || '').toLowerCase().includes(val)
-            );
-            renderStories(filtered);
-        });
-
-        document.getElementById('released-refresh').onclick = loadReleasedStories;
-
-        function deleteReleased(filename) {
-            uiConfirm('确定要永久删除这个故事吗？', '确认删除').then(ok => {
-                if (!ok) return;
-                const formData = new FormData();
-                formData.append('filename', filename);
-                fetch('/api/delete_released_story', {
-                    method: 'POST',
-                    body: formData
-                }).then(r => r.json()).then(d => {
-                    if (d.success) {
-                        loadReleasedStories();
-                    } else {
-                        uiAlert('删除失败：' + (d.error || '未知错误'), '错误');
-                    }
-                }).catch(() => uiAlert('网络错误', '错误'));
-            });
-        }
-
-        // --- Options & Announcements ---
-        async function loadOptions() {
-            try {
-                const resp = await fetch('/api/get_admin_options');
-                const data = await resp.json();
-                const opt = data.options || {};
-                document.getElementById('opt-models').value = (opt.models || []).join('\n');
-                document.getElementById('opt-base-urls').value = (opt.base_urls || []).join('\n');
-                document.getElementById('opt-api-keys').value = (opt.api_keys || []).join('\n');
-                document.getElementById('opt-api-keys').style.webkitTextSecurity = 'disc';
-                document.getElementById('toggle-api-keys').textContent = '显示';
-            } catch (e) {}
-        }
-
-        function toggleApiKeysVisibility() {
-            const ta = document.getElementById('opt-api-keys');
-            const btn = document.getElementById('toggle-api-keys');
-            if (ta.style.webkitTextSecurity === 'disc') {
-                ta.style.webkitTextSecurity = 'none';
-                btn.textContent = '隐藏';
-            } else {
-                ta.style.webkitTextSecurity = 'disc';
-                btn.textContent = '显示';
-            }
-        }
-
-        async function saveOptions() {
-            const toList = (val) => val.split(/\n+/).map(x => x.trim()).filter(Boolean);
-            const body = {
-                models: toList(document.getElementById('opt-models').value),
-                base_urls: toList(document.getElementById('opt-base-urls').value),
-                api_keys: toList(document.getElementById('opt-api-keys').value)
-            };
-            
-            try {
-                const resp = await fetch('/api/save_options', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify(body)
-                });
-                const data = await resp.json();
-                const resultSpan = document.getElementById('opt-result');
-                resultSpan.textContent = data.success ? '保存成功' : '保存失败';
-                resultSpan.style.color = data.success ? 'var(--color-primary)' : 'var(--color-danger)';
-                setTimeout(() => resultSpan.textContent = '', 3000);
-            } catch (e) { uiAlert('网络错误', '错误'); }
-        }
-
-        async function loadAnnouncements() {
-            try {
-                const resp = await fetch('/api/get_announcements');
-                const data = await resp.json();
-                document.getElementById('ann-content').value = data.content || '';
-            } catch (e) {}
-        }
-
-        async function saveAnnouncements() {
-            try {
-                const resp = await fetch('/api/save_announcements', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({content: document.getElementById('ann-content').value})
-                });
-                const data = await resp.json();
-                const resultSpan = document.getElementById('ann-result');
-                resultSpan.textContent = data.success ? '发布成功' : '发布失败';
-                resultSpan.style.color = data.success ? 'var(--color-primary)' : 'var(--color-danger)';
-                setTimeout(() => resultSpan.textContent = '', 3000);
-            } catch (e) { uiAlert('网络错误', '错误'); }
-        }
-
-        // Init
-        loadReleasedStories();
-        loadOptions();
-        loadAnnouncements();
-        
-        // Minimal UI helpers for this page
-        function uiModal({title='提示', message='', showCancel=false}) {
-            const overlay = document.createElement('div');
-            overlay.style = 'position:fixed;inset:0;background:rgba(15,23,42,0.45);display:flex;align-items:center;justify-content:center;z-index:1000;backdrop-filter:blur(4px);';
-            const panel = document.createElement('div');
-            panel.style = 'width:92vw;max-width:420px;background:#fff;border-radius:16px;box-shadow:0 20px 60px rgba(2,6,23,.18);padding:20px 20px 16px 20px;color:#0f172a;';
-            panel.innerHTML = `
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                <div style="font-weight:700;font-size:18px;">${title}</div>
-                <button id="ap-x" style="border:none;background:none;cursor:pointer;font-size:22px;color:#64748b;">×</button>
-              </div>
-              <div style="font-size:14px;color:#334155;line-height:1.7;white-space:pre-wrap;margin:8px 0 16px 0;">${message}</div>
-              <div style="display:flex;gap:10px;justify-content:flex-end;">
-                ${showCancel ? '<button id="ap-cancel" class="btn btn-secondary">取消</button>' : ''}
-                <button id="ap-ok" class="btn">确定</button>
-              </div>`;
-            overlay.appendChild(panel);
-            return overlay;
-        }
-        function uiAlert(message, title='提示') {
-            return new Promise(resolve=>{
-                const o = uiModal({title, message, showCancel:false});
-                o.querySelector('#ap-x').onclick = ()=>{o.remove();resolve();};
-                o.querySelector('#ap-ok').onclick = ()=>{o.remove();resolve();};
-                document.body.appendChild(o);
-            });
-        }
-        function uiConfirm(message, title='确认') {
-            return new Promise(resolve=>{
-                const o = uiModal({title, message, showCancel:true});
-                o.querySelector('#ap-x').onclick = ()=>{o.remove();resolve(false);};
-                o.querySelector('#ap-cancel').onclick = ()=>{o.remove();resolve(false);};
-                o.querySelector('#ap-ok').onclick = ()=>{o.remove();resolve(true);};
-                document.body.appendChild(o);
-            });
-        }
-    </script>
+    <script src="{{ url_for('static', filename='admin.js') }}"></script>
 </body>
 </html>

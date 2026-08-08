@@ -2,643 +2,245 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>故事广场 - 海龟汤</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0b111d">
+    <title>案件档案库 - 海龟汤</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <script src="https://code.iconify.design/3/3.1.0/iconify.min.js"></script>
-    <style>
-        .tabs {
-            display: flex;
-            gap: 1rem;
-            margin-bottom: 2rem;
-            border-bottom: 1px solid #e5e7eb;
-            padding-bottom: 1px;
-            overflow-x: auto;
-        }
-        .tab-btn {
-            background: none;
-            border: none;
-            padding: 0.75rem 1rem;
-            font-size: 1rem;
-            font-weight: 600;
-            color: var(--color-text-secondary);
-            cursor: pointer;
-            border-bottom: 2px solid transparent;
-            transition: all 0.2s;
-            white-space: nowrap;
-        }
-        .tab-btn:hover {
-            color: var(--color-primary);
-        }
-        .tab-btn.active {
-            color: var(--color-primary);
-            border-bottom-color: var(--color-primary);
-        }
-        .tab-content {
-            display: none;
-            animation: fadeIn 0.3s ease;
-        }
-        .tab-content.active {
-            display: block;
-        }
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(5px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-        .modal-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0, 0, 0, 0.5);
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            z-index: 1000;
-            opacity: 0;
-            visibility: hidden;
-            transition: all 0.2s;
-            backdrop-filter: blur(4px);
-        }
-        .modal-overlay.open {
-            opacity: 1;
-            visibility: visible;
-        }
-        .modal-content {
-            background: white;
-            padding: 2rem;
-            border-radius: var(--radius-md);
-            width: 90%;
-            max-width: 500px;
-            box-shadow: var(--shadow-lg);
-            transform: scale(0.95);
-            transition: transform 0.2s;
-        }
-        .modal-overlay.open .modal-content {
-            transform: scale(1);
-        }
-        /* Dropdown specific fix */
-        .search-dropdown {
-            position: absolute;
-            top: 100%;
-            left: 0;
-            right: 0;
-            background: white;
-            border: 1px solid #e5e7eb;
-            border-radius: var(--radius-sm);
-            box-shadow: var(--shadow-md);
-            max-height: 200px;
-            overflow-y: auto;
-            z-index: 100;
-            margin-top: 4px;
-        }
-        .dropdown-item {
-            padding: 0.75rem;
-            cursor: pointer;
-            border-bottom: 1px solid #f3f4f6;
-        }
-        .dropdown-item:hover {
-            background-color: #f9fafb;
-        }
-    </style>
 </head>
-<body>
-    <div class="container">
-        <header>
-            <div class="logo">
-                <span class="iconify" data-icon="lucide:library" style="color: var(--color-primary);"></span>
-                <span>故事广场</span>
-            </div>
-            <nav>
-                <a href="/" class="btn btn-secondary">
-                    <span class="iconify" data-icon="lucide:arrow-left"></span> 返回首页
+<body data-anime-cover-fallback="{{ url_for('static', filename='images/leimiule.gif') }}">
+    <div class="app-shell">
+        <header class="site-header">
+            <a class="brand" href="/" aria-label="海龟汤首页">
+                <span class="brand-mark" aria-hidden="true">汤</span>
+                <span>海龟汤</span>
+            </a>
+            <nav class="site-nav" aria-label="主导航">
+                <a class="nav-link" href="/">返回案件入口</a>
+                <a class="icon-link" href="/admin" title="管理后台" aria-label="管理后台">
+                    <span class="iconify" data-icon="lucide:settings-2"></span>
                 </a>
             </nav>
         </header>
 
-        <div class="tabs">
-            <button class="tab-btn active" onclick="switchTab('browse')">浏览故事</button>
-            <button class="tab-btn" onclick="switchTab('create')">发布故事</button>
-            <button class="tab-btn" onclick="switchTab('manage')">管理/编辑</button>
-        </div>
-
-        <!-- Browse Tab -->
-        <div id="browse" class="tab-content active">
-            <div class="form-group">
-                <div style="position: relative;">
-                    <span class="iconify" data-icon="lucide:search" style="position: absolute; left: 12px; top: 12px; color: #9ca3af;"></span>
-                    <input type="text" id="browse-search" placeholder="搜索故事..." style="padding-left: 36px;" oninput="filterStories(this.value)">
+        <main class="plaza-page">
+            <header class="page-heading">
+                <div>
+                    <span class="issue-no">PUBLIC ARCHIVE / RELEASED CASES</span>
+                    <h1>案件档案库</h1>
                 </div>
-            </div>
-            <div id="stories-grid" class="story-grid">
-                <!-- Stories will be loaded here -->
-                <div style="grid-column: 1/-1; text-align: center; padding: 3rem; color: #9ca3af;">
-                    <span class="iconify" data-icon="lucide:loader-2" style="animation: spin 1s linear infinite;"></span>
-                    正在加载...
-                </div>
-            </div>
-        </div>
+                <span id="story-result-count" class="archive-count" aria-live="polite"></span>
+            </header>
 
-        <!-- Create Tab -->
-        <div id="create" class="tab-content">
-            <div class="card">
-                <h3><span class="iconify" data-icon="lucide:upload-cloud"></span> 上传 JSON 文件</h3>
-                <form id="upload-form">
-                    <div class="form-group">
-                        <label>故事名称</label>
-                        <input type="text" id="story-name" maxlength="32" required placeholder="给你的故事起个名字">
-                    </div>
-                    <div class="form-group">
-                        <label>设置管理密码</label>
-                        <input type="password" id="story-password" required placeholder="用于日后修改">
-                    </div>
-                    <div class="form-group">
-                        <label>选择文件 (.json)</label>
-                        <input type="file" id="story-file" accept=".json" required style="padding: 0.5rem 0;">
-                    </div>
-                    <button class="btn" type="submit">
-                        <span class="iconify" data-icon="lucide:upload"></span> 上传发布
-                    </button>
-                    <div id="upload-result" style="margin-top: 1rem;"></div>
-                </form>
-            </div>
-
-            <div class="card" style="margin-top: 2rem;">
-                <h3><span class="iconify" data-icon="lucide:edit-3"></span> 在线创作</h3>
-                <form id="online-form">
-                    <div class="form-group">
-                        <label>故事名称</label>
-                        <input type="text" id="online-name" maxlength="32" required>
-                    </div>
-                    <div class="form-group">
-                        <label>设置管理密码</label>
-                        <input type="password" id="online-password" required>
-                    </div>
-                    <div class="form-group">
-                        <label>汤面 (玩家看到的谜题)</label>
-                        <textarea id="online-surface" rows="3" required></textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>汤底 (真相)</label>
-                        <textarea id="online-answer" rows="3" required></textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>获胜条件</label>
-                        <input type="text" id="online-victory" placeholder="例如：猜出凶手是谁" required>
-                    </div>
-                    <div class="form-group">
-                        <label>给 AI 的补充说明 (可选)</label>
-                        <input type="text" id="online-additional">
-                    </div>
-                    <button class="btn" type="submit">
-                        <span class="iconify" data-icon="lucide:send"></span> 发布故事
-                    </button>
-                    <div id="online-result" style="margin-top: 1rem;"></div>
-                </form>
-            </div>
-        </div>
-
-        <!-- Manage Tab -->
-        <div id="manage" class="tab-content">
-            <div class="card">
-                <h3><span class="iconify" data-icon="lucide:settings-2"></span> 修改故事</h3>
-                <div class="form-group" style="position: relative;">
-                    <label>搜索并选择故事</label>
-                    <input type="text" id="edit-story-search" placeholder="输入名称或 ID..." autocomplete="off">
-                    <div id="edit-story-dropdown" class="search-dropdown" style="display: none;"></div>
-                </div>
-                <div class="form-group">
-                    <label>管理密码</label>
-                    <input type="password" id="edit-story-password" placeholder="输入发布时设置的密码">
-                </div>
-                <button class="btn" id="edit-story-btn">加载内容</button>
-                <div id="edit-story-result" style="margin-top: 1rem;"></div>
-
-                <form id="edit-form" style="display:none; margin-top: 2rem; border-top: 1px solid #e5e7eb; padding-top: 1rem;">
-                    <div class="form-group">
-                        <label>汤面</label>
-                        <textarea id="edit-surface" rows="3"></textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>汤底</label>
-                        <textarea id="edit-answer" rows="3"></textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>获胜条件</label>
-                        <input type="text" id="edit-victory">
-                    </div>
-                    <div class="form-group">
-                        <label>补充说明</label>
-                        <input type="text" id="edit-additional">
-                    </div>
-                    <button class="btn" type="submit">保存修改</button>
-                </form>
-            </div>
-        </div>
-        
-        <div style="text-align: center; padding: 2rem 0; color: #9ca3af; font-size: 0.9rem;">
-            <a href="https://github.com/mumuhaha487/Turtle_Soup" target="_blank" style="color: inherit; text-decoration: none;">Turtle_Soup</a> 由 mumuhaha 构建 | <a href="https://beian.miit.gov.cn/" target="_blank" style="color: inherit; text-decoration: none;">赣ICP备2024038464号</a>
-        </div>
-    </div>
-
-    <!-- Start Game Modal -->
-    <div id="start-modal" class="modal-overlay">
-        <div class="modal-content">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
-                <h3 style="margin: 0;">开始游戏</h3>
-                <button onclick="closeStartModal()" style="background:none; border:none; cursor:pointer;">
-                    <span class="iconify" data-icon="lucide:x" style="font-size: 1.5rem;"></span>
+            <div class="tabs" role="tablist" aria-label="档案库功能">
+                <button class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="browse" data-tab-target="browse">
+                    <span class="iconify" data-icon="lucide:library"></span>
+                    浏览案件
+                </button>
+                <button class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="create" data-tab-target="create">
+                    <span class="iconify" data-icon="lucide:file-plus-2"></span>
+                    发布案件
+                </button>
+                <button class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="manage" data-tab-target="manage">
+                    <span class="iconify" data-icon="lucide:file-pen-line"></span>
+                    管理案件
                 </button>
             </div>
-            
-            <form id="start-form">
-                <input type="hidden" id="start-story-filename">
-                <div class="form-group">
-                    <label>你的昵称</label>
-                    <input type="text" id="start-nickname" required>
+
+            <section id="browse" class="tab-content active" role="tabpanel">
+                <div class="archive-toolbar">
+                    <label class="sr-only" for="browse-search">搜索案件</label>
+                    <div class="input-with-icon">
+                        <span class="iconify" data-icon="lucide:search"></span>
+                        <input id="browse-search" type="search" placeholder="搜索案件名称、编号或汤面" autocomplete="off">
+                    </div>
                 </div>
-                
-                <details>
-                    <summary style="cursor: pointer; color: var(--color-text-secondary); margin-bottom: 1rem;">API 设置 (默认已配置)</summary>
-                    <div style="margin-bottom: 1rem;">
-                        <label style="display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap;">
-                            <span style="display: flex; align-items: center; gap: 0.35rem;">
-                                <input type="radio" name="start-api-mode" value="default" checked onchange="toggleStartApiMode()">
-                                <span>默认配置（推荐）</span>
-                            </span>
-                            <span style="display: flex; align-items: center; gap: 0.35rem;">
-                                <input type="radio" name="start-api-mode" value="custom" onchange="toggleStartApiMode()">
-                                <span>自定义配置</span>
-                            </span>
-                        </label>
-                        <div style="font-size: 0.8rem; color: #94a3b8; margin-top: 0.25rem;">默认模式：使用服务器预设的 API，只需选择模型</div>
+                <div id="stories-grid" class="story-grid" aria-live="polite">
+                    <div class="loading-state">
+                        <span class="iconify" data-icon="lucide:loader-circle"></span>
+                        <span>正在调取档案</span>
                     </div>
-                    <div id="start-api-default-group">
-                        <div class="form-group">
-                            <label>模型</label>
-                            <select id="start-model-select" style="width: 100%; padding: 0.5rem; border: 1px solid #e5e7eb; border-radius: var(--radius-sm);">
-                                <option value="">请选择模型</option>
-                            </select>
+                </div>
+                <nav id="pagination" class="pagination" aria-label="案件分页"></nav>
+            </section>
+
+            <section id="create" class="tab-content" role="tabpanel" hidden>
+                <div class="plaza-form-grid">
+                    <article class="card archive-form-card">
+                        <div class="card-heading">
+                            <span class="iconify" data-icon="lucide:file-up"></span>
+                            <div><span class="issue-no">JSON FILE</span><h2>上传案件文件</h2></div>
                         </div>
+                        <form id="upload-form">
+                            <div class="form-group">
+                                <label for="story-name">故事名称</label>
+                                <input id="story-name" type="text" maxlength="32" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="story-password">管理密码</label>
+                                <input id="story-password" type="password" autocomplete="new-password" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="story-file">题目 JSON</label>
+                                <input id="story-file" type="file" accept=".json,application/json" required>
+                            </div>
+                            <button class="btn" type="submit">
+                                <span class="iconify" data-icon="lucide:upload"></span>
+                                上传并发布
+                            </button>
+                            <p id="upload-result" class="form-result" role="status"></p>
+                        </form>
+                    </article>
+
+                    <article class="card archive-form-card">
+                        <div class="card-heading">
+                            <span class="iconify" data-icon="lucide:pen-line"></span>
+                            <div><span class="issue-no">ONLINE EDITOR</span><h2>在线录入案件</h2></div>
+                        </div>
+                        <form id="online-form">
+                            <div class="form-group">
+                                <label for="online-name">故事名称</label>
+                                <input id="online-name" type="text" maxlength="32" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="online-password">管理密码</label>
+                                <input id="online-password" type="password" autocomplete="new-password" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="online-surface">汤面</label>
+                                <textarea id="online-surface" rows="4" required></textarea>
+                            </div>
+                            <div class="form-group">
+                                <label for="online-answer">汤底</label>
+                                <textarea id="online-answer" rows="5" required></textarea>
+                            </div>
+                            <div class="form-group">
+                                <label for="online-victory">获胜条件</label>
+                                <input id="online-victory" type="text" placeholder="例如：还原关键人物与因果链" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="online-additional">给 AI 的补充说明 <small>可选</small></label>
+                                <input id="online-additional" type="text">
+                            </div>
+                            <button class="btn" type="submit">
+                                <span class="iconify" data-icon="lucide:send"></span>
+                                发布案件
+                            </button>
+                            <p id="online-result" class="form-result" role="status"></p>
+                        </form>
+                    </article>
+                </div>
+            </section>
+
+            <section id="manage" class="tab-content" role="tabpanel" hidden>
+                <article class="card manage-card">
+                    <div class="card-heading">
+                        <span class="iconify" data-icon="lucide:file-pen-line"></span>
+                        <div><span class="issue-no">OWNER ACCESS</span><h2>修改已发布案件</h2></div>
                     </div>
-                    <div id="start-api-custom-group" style="display: none;">
-                        <div class="form-group">
-                            <label>代理地址 (Base URL)</label>
-                            <input type="password" id="start-base-url" placeholder="https://api.example.com/v1" style="width: 100%;">
+                    <div class="manage-access-grid">
+                        <div class="form-group search-field">
+                            <label for="edit-story-search">搜索并选择案件</label>
+                            <input id="edit-story-search" type="search" placeholder="输入名称或案件 ID" autocomplete="off">
+                            <div id="edit-story-dropdown" class="search-dropdown" hidden></div>
                         </div>
                         <div class="form-group">
-                            <label>API Key</label>
-                            <input type="password" id="start-api-key" placeholder="sk-..." style="width: 100%;">
+                            <label for="edit-story-password">管理密码</label>
+                            <input id="edit-story-password" type="password" autocomplete="current-password">
                         </div>
-                        <div class="form-group">
-                            <label>模型</label>
-                            <input type="text" id="start-model-custom" placeholder="gpt-4o" style="width: 100%;">
-                        </div>
-                    </div>
-                </details>
-
-                <button class="btn" type="submit" style="width: 100%; justify-content: center; margin-top: 1rem;">
-                    <span class="iconify" data-icon="lucide:play"></span> 立即开始
-                </button>
-                <div id="start-result" style="margin-top: 1rem;"></div>
-            </form>
-        </div>
-    </div>
-
-    <script>
-        // Tab Switching
-        function switchTab(tabId) {
-            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
-            document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
-            
-            document.querySelector(`button[onclick="switchTab('${tabId}')"]`).classList.add('active');
-            document.getElementById(tabId).classList.add('active');
-        }
-
-        // UI helpers to replace alert/confirm
-        function modalAlert(message, title='提示') {
-            return new Promise(resolve => {
-                const overlay = document.createElement('div');
-                overlay.style = 'position:fixed;inset:0;background:rgba(15,23,42,0.45);display:flex;align-items:center;justify-content:center;z-index:1000;backdrop-filter:blur(4px);';
-                const panel = document.createElement('div');
-                panel.style = 'width:92vw;max-width:420px;background:#fff;border-radius:16px;box-shadow:0 20px 60px rgba(2,6,23,.18);padding:20px 20px 16px 20px;color:#0f172a;';
-                panel.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><div style="font-weight:700;font-size:18px;">${title}</div><button id="m-x" style="border:none;background:none;cursor:pointer;font-size:22px;color:#64748b;">×</button></div><div style="font-size:14px;color:#334155;line-height:1.7;white-space:pre-wrap;margin:8px 0 16px 0;">${message}</div><div style="display:flex;justify-content:flex-end;"><button id="m-ok" class="btn" style="justify-content:center;">知道了</button></div>`;
-                overlay.appendChild(panel);
-                overlay.querySelector('#m-x').onclick = ()=>{document.body.removeChild(overlay);resolve();};
-                overlay.querySelector('#m-ok').onclick = ()=>{document.body.removeChild(overlay);resolve();};
-                document.body.appendChild(overlay);
-            });
-        }
-        function modalConfirm(message, title='确认') {
-            return new Promise(resolve => {
-                const overlay = document.createElement('div');
-                overlay.style = 'position:fixed;inset:0;background:rgba(15,23,42,0.45);display:flex;align-items:center;justify-content:center;z-index:1000;backdrop-filter:blur(4px);';
-                const panel = document.createElement('div');
-                panel.style = 'width:92vw;max-width:420px;background:#fff;border-radius:16px;box-shadow:0 20px 60px rgba(2,6,23,.18);padding:20px 20px 16px 20px;color:#0f172a;';
-                panel.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><div style="font-weight:700;font-size:18px;">${title}</div><button id="c-x" style="border:none;background:none;cursor:pointer;font-size:22px;color:#64748b;">×</button></div><div style="font-size:14px;color:#334155;line-height:1.7;white-space:pre-wrap;margin:8px 0 16px 0;">${message}</div><div style="display:flex;gap:10px;justify-content:flex-end;"><button id=\"c-cancel\" class=\"btn btn-secondary\">取消</button><button id=\"c-ok\" class=\"btn\">确定</button></div>`;
-                overlay.appendChild(panel);
-                const close = (v)=>{document.body.removeChild(overlay);resolve(v);};
-                overlay.querySelector('#c-x').onclick = ()=>close(false);
-                overlay.querySelector('#c-cancel').onclick = ()=>close(false);
-                overlay.querySelector('#c-ok').onclick = ()=>close(true);
-                document.body.appendChild(overlay);
-            });
-        }
-
-        // Global State
-        let allStories = [];
-        let selectedStoryId = '';
-        let selectedStoryFilename = '';
-
-        // Load Stories
-        async function loadStories() {
-            try {
-                const response = await fetch('/api/get_plaza_stories');
-                const data = await response.json();
-                allStories = data.stories || [];
-                renderStories(allStories);
-            } catch (error) {
-                console.error('Failed to load stories:', error);
-                document.getElementById('stories-grid').innerHTML = '<p>加载失败，请刷新重试</p>';
-            }
-        }
-
-        function renderStories(stories) {
-            const grid = document.getElementById('stories-grid');
-            if (stories.length === 0) {
-                grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: #9ca3af; padding: 3rem;">暂无故事，快去发布一个吧！</div>';
-                return;
-            }
-            
-            grid.innerHTML = stories.map((story, index) => {
-                // Generate a consistent random image based on story ID
-                const seed = story.id ? story.id.replace(/\D/g, '') : index;
-                const imgUrl = `https://picsum.photos/seed/${seed}/400/300`;
-                
-                return `
-                <div class="card story-card" style="padding: 0; overflow: hidden; display: flex; flex-direction: column; margin-bottom: 0;">
-                    <div style="height: 160px; overflow: hidden;">
-                        <img src="${imgUrl}" alt="Cover" style="width: 100%; height: 100%; object-fit: cover; transition: transform 0.5s;">
-                    </div>
-                    <div style="padding: 1.5rem; flex: 1; display: flex; flex-direction: column;">
-                        <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 0.5rem;">
-                            <h3 style="font-size: 1.25rem; margin: 0;">${story.name || '未命名'}</h3>
-                            <span style="font-size: 0.75rem; background: #f3f4f6; padding: 2px 6px; border-radius: 4px; color: #6b7280;">${story.id || '#'}</span>
-                        </div>
-                        <p style="font-size: 0.9rem; flex: 1; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;">
-                            ${story.surface || '暂无内容'}
-                        </p>
-                        <button class="btn" onclick="openStartModal('${story.filename}')" style="width: 100%; justify-content: center; margin-top: 1rem;">
-                            <span class="iconify" data-icon="lucide:play-circle"></span> 开始挑战
+                        <button id="edit-story-btn" class="utility-button manage-load-button" type="button">
+                            <span class="iconify" data-icon="lucide:folder-open"></span>
+                            载入内容
                         </button>
                     </div>
+                    <p id="edit-story-result" class="form-result" role="status"></p>
+
+                    <form id="edit-form" class="edit-story-form" hidden>
+                        <div class="form-group">
+                            <label for="edit-surface">汤面</label>
+                            <textarea id="edit-surface" rows="4" required></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label for="edit-answer">汤底</label>
+                            <textarea id="edit-answer" rows="6" required></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label for="edit-victory">获胜条件</label>
+                            <input id="edit-victory" type="text" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="edit-additional">给 AI 的补充说明 <small>可选</small></label>
+                            <input id="edit-additional" type="text">
+                        </div>
+                        <button class="btn" type="submit">
+                            <span class="iconify" data-icon="lucide:save"></span>
+                            保存修改
+                        </button>
+                    </form>
+                </article>
+            </section>
+        </main>
+
+        <footer>海龟汤由 TrueFalse 创建</footer>
+    </div>
+
+    <div id="start-modal" class="modal-overlay" aria-hidden="true">
+        <section class="modal-content" role="dialog" aria-modal="true" aria-labelledby="start-modal-title">
+            <div class="modal-heading">
+                <div>
+                    <span class="issue-no">OPEN NEW CASE</span>
+                    <h3 id="start-modal-title">以此案件开始游戏</h3>
                 </div>
-                `;
-            }).join('');
-        }
+                <button id="close-start-modal" class="icon-button" type="button" title="关闭" aria-label="关闭">
+                    <span class="iconify" data-icon="lucide:x"></span>
+                </button>
+            </div>
 
-        function filterStories(query) {
-            const lower = query.toLowerCase();
-            const filtered = allStories.filter(s => 
-                (s.name && s.name.toLowerCase().includes(lower)) || 
-                (s.surface && s.surface.toLowerCase().includes(lower)) ||
-                (s.id && s.id.toLowerCase().includes(lower))
-            );
-            renderStories(filtered);
-        }
+            <form id="start-form">
+                <input id="start-story-filename" type="hidden">
+                <div class="form-group">
+                    <label for="start-nickname">调查员代号</label>
+                    <input id="start-nickname" type="text" maxlength="16" autocomplete="nickname" required>
+                </div>
 
-        // Search Dropdown Logic for Edit
-        const editSearchInput = document.getElementById('edit-story-search');
-        const editDropdown = document.getElementById('edit-story-dropdown');
-        
-        editSearchInput.addEventListener('input', (e) => {
-            const val = e.target.value.toLowerCase();
-            if (!val) {
-                editDropdown.style.display = 'none';
-                return;
-            }
-            const matches = allStories.filter(s => 
-                (s.name && s.name.toLowerCase().includes(val)) || 
-                (s.id && s.id.includes(val))
-            );
-            
-            if (matches.length) {
-                editDropdown.innerHTML = matches.map(s => `
-                    <div class="dropdown-item" onclick="selectEditStory('${s.id}', '${s.name}', '${s.filename}')">
-                        <div style="font-weight: 600;">${s.name} <span style="font-weight: normal; color: #9ca3af; font-size: 0.8em;">${s.id}</span></div>
-                    </div>
-                `).join('');
-                editDropdown.style.display = 'block';
-            } else {
-                editDropdown.innerHTML = '<div class="dropdown-item" style="cursor: default; color: #9ca3af;">无匹配结果</div>';
-                editDropdown.style.display = 'block';
-            }
-        });
+                <fieldset class="api-choice compact-api-choice">
+                    <legend>主持人配置</legend>
+                    <label class="radio-option">
+                        <input type="radio" name="start-api-mode" value="default" checked>
+                        <span><b>服务器预设</b><small>使用管理员配置</small></span>
+                    </label>
+                    <label class="radio-option">
+                        <input type="radio" name="start-api-mode" value="custom">
+                        <span><b>自定义 API</b><small>仅用于本房间</small></span>
+                    </label>
+                </fieldset>
 
-        function selectEditStory(id, name, filename) {
-            editSearchInput.value = `${name} (${id})`;
-            selectedStoryId = id;
-            selectedStoryFilename = filename;
-            editDropdown.style.display = 'none';
-        }
+                <div id="start-api-default-group" class="form-group">
+                    <label for="start-model-select">裁定模型</label>
+                    <select id="start-model-select" required>
+                        <option value="">请选择模型</option>
+                    </select>
+                </div>
 
-        // Close dropdown when clicking outside
-        document.addEventListener('click', (e) => {
-            if (!editSearchInput.contains(e.target) && !editDropdown.contains(e.target)) {
-                editDropdown.style.display = 'none';
-            }
-        });
+                <div id="start-api-custom-group" class="field-stack" hidden>
+                    <label for="start-base-url">代理地址 (Base URL)</label>
+                    <input id="start-base-url" type="url" placeholder="https://api.example.com/v1" autocomplete="url" spellcheck="false">
+                    <label for="start-api-key">API Key</label>
+                    <input id="start-api-key" type="password" placeholder="sk-..." autocomplete="off">
+                    <label for="start-model-custom">模型名称</label>
+                    <input id="start-model-custom" type="text" maxlength="100" placeholder="例如：gpt-4o">
+                </div>
 
-        // Edit Load
-        document.getElementById('edit-story-btn').onclick = async () => {
-            if (!selectedStoryId) return modalAlert('请先选择故事');
-            const password = document.getElementById('edit-story-password').value;
-            if (!password) return modalAlert('请输入密码');
-            
-            try {
-                const res = await fetch('/api/get_story_for_edit', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({story_id: selectedStoryId, password})
-                });
-                const data = await res.json();
-                if (data.success) {
-                    const s = data.story;
-                    document.getElementById('edit-surface').value = s.surface || '';
-                    document.getElementById('edit-answer').value = s.answer || '';
-                    document.getElementById('edit-victory').value = s.victory_condition || '';
-                    document.getElementById('edit-additional').value = s.additional || '';
-                    document.getElementById('edit-form').style.display = 'block';
-                    document.getElementById('edit-story-result').innerHTML = '';
-                } else {
-                    modalAlert(data.error || '加载失败');
-                }
-            } catch(e) { modalAlert('网络错误'); }
-        };
+                <p id="start-result" class="form-error" role="alert"></p>
+                <button id="start-submit-btn" class="btn full-button" type="submit">
+                    <span class="iconify" data-icon="lucide:play"></span>
+                    创建房间并载入案件
+                </button>
+            </form>
+        </section>
+    </div>
 
-        // Edit Submit
-        document.getElementById('edit-form').onsubmit = async (e) => {
-            e.preventDefault();
-            try {
-                const res = await fetch('/api/edit_story', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({
-                        story_id: selectedStoryId,
-                        password: document.getElementById('edit-story-password').value,
-                        surface: document.getElementById('edit-surface').value,
-                        answer: document.getElementById('edit-answer').value,
-                        victory_condition: document.getElementById('edit-victory').value,
-                        additional: document.getElementById('edit-additional').value
-                    })
-                });
-                const data = await res.json();
-                if (data.success) {
-                    modalAlert('修改成功');
-                    loadStories();
-                } else {
-                    modalAlert(data.error || '修改失败');
-                }
-            } catch(e) { modalAlert('网络错误'); }
-        };
-
-        // Upload Form
-        document.getElementById('upload-form').onsubmit = async (e) => {
-            e.preventDefault();
-            const formData = new FormData();
-            formData.append('name', document.getElementById('story-name').value);
-            formData.append('password', document.getElementById('story-password').value);
-            formData.append('file', document.getElementById('story-file').files[0]);
-            
-            try {
-                const res = await fetch('/api/upload_to_plaza', {method: 'POST', body: formData});
-                const data = await res.json();
-                if (data.success) {
-                    modalAlert('上传成功');
-                    document.getElementById('upload-form').reset();
-                    loadStories();
-                    switchTab('browse');
-                } else {
-                    modalAlert(data.error || '上传失败');
-                }
-            } catch(e) { modalAlert('网络错误'); }
-        };
-
-        // Online Form
-        document.getElementById('online-form').onsubmit = async (e) => {
-            e.preventDefault();
-            const body = {
-                name: document.getElementById('online-name').value,
-                password: document.getElementById('online-password').value,
-                surface: document.getElementById('online-surface').value,
-                answer: document.getElementById('online-answer').value,
-                victory_condition: document.getElementById('online-victory').value,
-                additional: document.getElementById('online-additional').value
-            };
-            try {
-                const res = await fetch('/api/submit_story_online', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify(body)
-                });
-                const data = await res.json();
-                if (data.success) {
-                    modalAlert('发布成功');
-                    document.getElementById('online-form').reset();
-                    loadStories();
-                    switchTab('browse');
-                } else {
-                    modalAlert(data.error || '发布失败');
-                }
-            } catch(e) { modalAlert('网络错误'); }
-        };
-
-        // Modal Logic
-        function openStartModal(filename) {
-            document.getElementById('start-story-filename').value = filename;
-            document.getElementById('start-modal').classList.add('open');
-            // Init options if needed
-            initPlazaOptions();
-        }
-        function closeStartModal() {
-            document.getElementById('start-modal').classList.remove('open');
-        }
-
-        let __plazaDefaults = { models: [], base_urls: [] };
-
-        function toggleStartApiMode() {
-            const isDefault = document.querySelector('input[name="start-api-mode"]:checked').value === 'default';
-            document.getElementById('start-api-default-group').style.display = isDefault ? '' : 'none';
-            document.getElementById('start-api-custom-group').style.display = isDefault ? 'none' : '';
-        }
-
-        async function initPlazaOptions() {
-            try {
-                const resp = await fetch('/api/get_options');
-                const data = await resp.json();
-                const opt = data.options || {};
-                __plazaDefaults = { models: opt.models || [], base_urls: opt.base_urls || [] };
-
-                const modelEl = document.getElementById('start-model-select');
-                if (modelEl) {
-                    modelEl.innerHTML = '<option value="">请选择模型</option>';
-                    (opt.models || []).forEach(v => {
-                        const o = document.createElement('option');
-                        o.value = v;
-                        o.textContent = v;
-                        modelEl.appendChild(o);
-                    });
-                    if (opt.models && opt.models.length) modelEl.value = opt.models[0];
-                }
-            } catch(e) {}
-        }
-
-        document.getElementById('start-form').onsubmit = async (e) => {
-            e.preventDefault();
-            const nickname = document.getElementById('start-nickname').value.trim();
-            if (!nickname) return modalAlert('请输入昵称');
-
-            const isDefault = document.querySelector('input[name="start-api-mode"]:checked').value === 'default';
-            let createBody;
-            if (isDefault) {
-                const model = document.getElementById('start-model-select').value;
-                if (!model) return modalAlert('请选择模型');
-                if (!__plazaDefaults.models.length) return modalAlert('服务器未配置模型，请使用自定义模式');
-                createBody = JSON.stringify({nickname, use_default: true, model});
-            } else {
-                const baseUrl = document.getElementById('start-base-url').value.trim();
-                const apiKey = document.getElementById('start-api-key').value.trim();
-                const model = document.getElementById('start-model-custom').value.trim();
-                if (!baseUrl || !apiKey || !model) return modalAlert('请填写完整的 API 配置');
-                createBody = JSON.stringify({nickname, use_default: false, base_url: baseUrl, api_key: apiKey, model});
-            }
-
-            try {
-                const res = await fetch('/api/create_room', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: createBody
-                });
-                const data = await res.json();
-                const roomCode = data.code;
-                if (!roomCode) throw new Error(data.error || '创建房间失败');
-
-                const res2 = await fetch('/api/load_story_from_plaza', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({code: roomCode, nickname, filename: document.getElementById('start-story-filename').value})
-                });
-                const data2 = await res2.json();
-                if (!data2.success) throw new Error(data2.error || '加载故事失败');
-
-                localStorage.setItem('haigui_room', JSON.stringify({roomCode, nickname, isOwner: true}));
-                window.location.href = '/';
-            } catch(err) { modalAlert(err.message); }
-        };
-
-        // Init
-        loadStories();
-    </script>
+    <div id="toast-region" class="toast-region" aria-live="polite"></div>
+    <script src="{{ url_for('static', filename='story_plaza.js') }}"></script>
 </body>
 </html>

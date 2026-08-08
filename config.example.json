@@ -1,0 +1,15 @@
+{
+  "preset": "",
+  "admin": {
+    "username": "admin",
+    "password_hash": "管理员密码的 SHA-256 哈希（hash_password 生成）"
+  },
+  "plaza_password_hash": "广场发布口令的 SHA-256 哈希（hash_password 生成），留空则禁止发布",
+  "story_counter": 1,
+  "options": {
+    "models": ["你的模型名称"],
+    "base_urls": ["https://api.example.com/v1"],
+    "api_keys": [""]
+  },
+  "announcements": ""
+}
